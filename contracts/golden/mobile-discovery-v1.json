@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "1",
+  "serverId": "sp-9f86d081884c7d659a2feaa0",
+  "serverName": "SimplePoint",
+  "deploymentMode": "gateway",
+  "apiBaseUrl": "https://erp.example.com",
+  "oauth": {
+    "issuer": "https://auth.example.com",
+    "authorizationEndpoint": "https://auth.example.com/oauth2/authorize",
+    "tokenEndpoint": "https://auth.example.com/oauth2/token",
+    "revocationEndpoint": "https://auth.example.com/oauth2/revoke",
+    "userInfoEndpoint": "https://erp.example.com/userinfo",
+    "jwksUri": "https://auth.example.com/oauth2/jwks",
+    "clientId": "simplepoint-mobile",
+    "redirectUri": "simplepoint://oauth/callback",
+    "postLogoutRedirectUri": "simplepoint://oauth/logout",
+    "scopes": ["openid", "profile", "roles", "tenant", "organs", "email", "phone"],
+    "pkceRequired": true,
+    "pkceCodeChallengeMethod": "S256",
+    "refreshTokenRotation": true
+  },
+  "endpoints": {
+    "serviceRoutes": "/common/resources/service-routes",
+    "personalOverview": "/common/personal/overview",
+    "notificationsInbox": "/common/notifications/inbox",
+    "notificationsStream": "/common/notifications/stream",
+    "mobileDevices": "/common/notifications/devices",
+    "attendance": "/common/attendance",
+    "workflowPending": "/workflow/tasks/pending",
+    "workflowCompleted": "/workflow/tasks/completed",
+    "analytics": "/app/analytics"
+  },
+  "capabilities": {
+    "bearerApi": true,
+    "workflow": true,
+    "lowcodeForms": true,
+    "analytics": true,
+    "notifications": true,
+    "mobilePush": true,
+    "attendance": true
+  },
+  "minSupportedAppVersion": "1.0.0"
+}

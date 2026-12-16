@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "1",
+  "pushId": "01946890-1234-7abc-8def-000000000001",
+  "serverId": "sp-9f86d081884c7d659a2feaa0",
+  "tenantId": "tenant-acme",
+  "platform": "ANDROID",
+  "channel": "HMS",
+  "pushToken": "sample-redacted-vendor-token",
+  "source": "workflow",
+  "priority": "HIGH",
+  "title": "待办审批：请处理采购申请",
+  "routePath": "/my/todos?task=task-001&instance=inst-001"
+}

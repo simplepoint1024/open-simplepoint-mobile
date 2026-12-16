@@ -1,0 +1,38 @@
+# Gradle / Kotlin / JVM
+.gradle/
+.kotlin/
+build/
+**/build/
+*.hprof
+local.properties
+
+# Android / Signing / Vendor Secrets (NEVER commit)
+*.apk
+*.aab
+*.ap_
+*.jks
+*.keystore
+agconnect-services.json
+google-services.json
+
+# iOS / Xcode / CocoaPods / SwiftPM
+iosApp/Pods/
+iosApp/*.xcworkspace/xcuserdata/
+iosApp/*.xcodeproj/xcuserdata/
+iosApp/DerivedData/
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.p8
+*.p12
+*.mobileprovision
+
+# IDEs & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
+.env
+.env.*

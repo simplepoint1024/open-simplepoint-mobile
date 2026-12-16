@@ -1,0 +1,26 @@
+{
+  "contract": "simplepoint.form.conditions/v1",
+  "description": "Cross-platform golden fixtures shared between Java backend, TS Web FormRuntime, and KMP mobile core.",
+  "cases": [
+    {
+      "name": "compare_field_threshold_triggers_warning",
+      "condition": {
+        "operator": "LTE",
+        "fieldId": "onHandQty",
+        "compareFieldId": "safetyStock"
+      },
+      "values": {
+        "onHandQty": "10",
+        "safetyStock": "15"
+      },
+      "expected": true
+    },
+    {
+      "name": "write_policy_until_submitted_blocks_edit_after_submit",
+      "writePolicy": "UNTIL_SUBMITTED",
+      "recordState": "SUBMITTED",
+      "roleWritable": true,
+      "expectedEditable": false
+    }
+  ]
+}

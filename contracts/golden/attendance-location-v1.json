@@ -1,0 +1,84 @@
+{
+  "schemaVersion": "1",
+  "description": "Golden contract fixture verifying WGS-84/GCJ-02 normalization, Haversine distance, SHA-256 BSSID hashing, field.location@1 JSON, and Attendance DTOs across Java backend and KMP mobile.",
+  "coordinateCases": [
+    {
+      "name": "beijing_wangjing_wgs84_to_gcj02_roundtrip",
+      "wgs84": { "latitude": 39.99155, "longitude": 116.47482 },
+      "expectedMaxRoundTripErrorMeters": 2.0
+    },
+    {
+      "name": "san_francisco_outside_china_passthrough",
+      "wgs84": { "latitude": 37.7749, "longitude": -122.4194 },
+      "expectedMaxRoundTripErrorMeters": 0.001
+    }
+  ],
+  "wifiHashCase": {
+    "rawBssidDashUpper": "AA-BB-CC-DD-EE-FF",
+    "rawBssidColonLower": "aa:bb:cc:dd:ee:ff",
+    "expectedSha256Hex": "c1582e87c802221899199e286ead9a7ed13eb3b5e3827be6cc149fb82a9e04f7"
+  },
+  "fieldLocationSample": {
+    "latitude": 39.9929,
+    "longitude": 116.481,
+    "accuracyMeters": 14.5,
+    "coordinateSystem": "GCJ02",
+    "address": "北京市朝阳区望京街道",
+    "poiName": "望京研发中心",
+    "source": "FUSED",
+    "isMockDetected": false,
+    "capturedAtEpochMs": 1776646680000
+  },
+  "todaySample": {
+    "workDate": "2026-04-20",
+    "serverNow": "2026-04-20T00:55:00Z",
+    "group": {
+      "id": "grp-hq",
+      "name": "北京总部标准班",
+      "timeZone": "Asia/Shanghai",
+      "shiftStartTime": "09:00",
+      "shiftEndTime": "18:00",
+      "graceMinutes": 5,
+      "allowFieldWork": true,
+      "requireFieldWorkPhoto": true,
+      "rejectMockLocation": true,
+      "geofences": [
+        {
+          "siteId": "site-bj",
+          "name": "望京中心",
+          "latitude": 39.9929,
+          "longitude": 116.481,
+          "radiusMeters": 200,
+          "coordinateSystem": "GCJ02"
+        }
+      ],
+      "wifiWhitelist": [
+        {
+          "ssid": "SimplePoint-Corp",
+          "bssidHash": "c1582e87c802221899199e286ead9a7ed13eb3b5e3827be6cc149fb82a9e04f7"
+        }
+      ]
+    },
+    "checkIn": null,
+    "checkOut": null,
+    "punches": []
+  },
+  "punchCommandSample": {
+    "idempotencyKey": "idem-golden-001",
+    "nonce": "nonce-golden-001",
+    "punchType": "CHECK_IN",
+    "latitude": 39.9929,
+    "longitude": 116.481,
+    "accuracyMeters": 12.0,
+    "coordinateSystem": "GCJ02",
+    "address": "北京市朝阳区望京街道",
+    "poiName": "望京中心",
+    "wifiSsid": "SimplePoint-Corp",
+    "wifiBssidHash": "c1582e87c802221899199e286ead9a7ed13eb3b5e3827be6cc149fb82a9e04f7",
+    "isMockDetected": false,
+    "fieldWork": false,
+    "fieldWorkReason": null,
+    "photoAttachmentId": null,
+    "deviceId": "dev-android-01"
+  }
+}

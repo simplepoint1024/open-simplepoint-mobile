@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Official SimplePoint platform hexagon + flowing S-curve + 5 data nodes (from simplepoint-host/public/svg.svg),
+     positioned inside the 66dp Android Adaptive Icon safe zone of the 108dp viewport. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Inner translucent brand gradient hexagon -->
+    <path
+        android:pathData="M54,30.75 L72.3,41.4 L72.3,66.6 L54,77.25 L35.7,66.6 L35.7,41.4 Z"
+        android:fillAlpha="0.24">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="33"
+                android:startY="33"
+                android:endX="75"
+                android:endY="75"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFA99CF6" />
+                <item android:offset="1.0" android:color="#FF22B8E6" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp outer hexagon contour -->
+    <path
+        android:pathData="M54,27 L75.9,39.75 L75.9,68.25 L54,81 L32.1,68.25 L32.1,39.75 Z"
+        android:fillColor="#00000000"
+        android:strokeWidth="2.6"
+        android:strokeColor="#FFE6EEFA"
+        android:strokeLineJoin="round" />
+
+    <!-- Signature flowing 'S' data line -->
+    <path
+        android:pathData="M42,40.5 C51,34.5 63,39 63,45 C63,51 48,51 48,57 C48,63 60,64.5 66,60"
+        android:fillColor="#00000000"
+        android:strokeWidth="3.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="38"
+                android:startY="38"
+                android:endX="70"
+                android:endY="68"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFB3A7FF" />
+                <item android:offset="0.5" android:color="#FF5AD2F4" />
+                <item android:offset="1.0" android:color="#FF1EB2E0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Five luminous platform data nodes -->
+    <path
+        android:pathData="M42,37.5 A3,3 0 1,0 42,43.5 A3,3 0 1,0 42,37.5 Z"
+        android:fillColor="#FFAEE6F8"
+        android:strokeWidth="1.2"
+        android:strokeColor="#FFFFFFFF" />
+    <path
+        android:pathData="M63,42.3 A2.7,2.7 0 1,0 63,47.7 A2.7,2.7 0 1,0 63,42.3 Z"
+        android:fillColor="#FF8ADCF6"
+        android:strokeWidth="1.2"
+        android:strokeColor="#FFFFFFFF" />
+    <path
+        android:pathData="M48,54.3 A2.7,2.7 0 1,0 48,59.7 A2.7,2.7 0 1,0 48,54.3 Z"
+        android:fillColor="#FF8ADCF6"
+        android:strokeWidth="1.2"
+        android:strokeColor="#FFFFFFFF" />
+    <path
+        android:pathData="M66,57.3 A2.7,2.7 0 1,0 66,62.7 A2.7,2.7 0 1,0 66,57.3 Z"
+        android:fillColor="#FF71BEDB"
+        android:strokeWidth="1.2"
+        android:strokeColor="#FFFFFFFF" />
+    <path
+        android:pathData="M54,51.9 A2.1,2.1 0 1,0 54,56.1 A2.1,2.1 0 1,0 54,51.9 Z"
+        android:fillColor="#FFFFFFFF" />
+</vector>
