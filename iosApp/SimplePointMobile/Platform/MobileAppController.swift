@@ -2581,7 +2581,7 @@ final class MobileAppController: ObservableObject {
                 employeeNo: $0.employeeNo, workLocation: $0.workLocation, phone: $0.phone,
                 phoneVisibility: $0.phoneVisibility.name, phoneVisible: $0.phoneVisible,
                 email: $0.email, emailVisibility: $0.emailVisibility.name, emailVisible: $0.emailVisible,
-                departmentLeader: $0.departmentLeader, isSelf: $0.self_, favorite: $0.favorite
+                departmentLeader: $0.departmentLeader, isSelf: IosRuntimeBridge.shared.isSelfContactMember(member: $0), favorite: $0.favorite
             )
         }
         contactsExternal = ct.externalContacts.map {

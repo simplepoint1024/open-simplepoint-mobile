@@ -21,6 +21,7 @@ import org.simplepoint.mobile.feature.analytics.AnalyticsWidgetResult
 import org.simplepoint.mobile.feature.app.AppFormRuntimeStore
 import org.simplepoint.mobile.feature.app.AppFormRuntimeUiState
 import org.simplepoint.mobile.feature.app.AppRecordEditorState
+import org.simplepoint.mobile.feature.contacts.ContactMemberView
 import org.simplepoint.mobile.feature.contacts.ContactOrgNodeView
 import org.simplepoint.mobile.feature.invoice.OwnershipScope
 import org.simplepoint.mobile.feature.workflow.WorkflowRuntimeForm
@@ -178,6 +179,8 @@ object IosRuntimeBridge {
             id = id,
             name = name
         )
+
+    fun isSelfContactMember(member: ContactMemberView): Boolean = member.self
 
     fun privateOwnershipScope(): OwnershipScope = OwnershipScope.PRIVATE
 
