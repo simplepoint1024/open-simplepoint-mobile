@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
@@ -52,19 +52,21 @@ jobs:
 
   ios-build:
     name: iOS KMP Framework & SwiftUI App Build
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Print Xcode version & install XcodeGen
+        run: |
+          xcodebuild -version
+          brew install xcodegen
 
       - name: Generate iOS build version xcconfig
         run: ./iosApp/scripts/generate-build-version.sh
