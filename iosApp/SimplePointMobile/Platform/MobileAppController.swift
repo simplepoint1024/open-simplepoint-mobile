@@ -678,7 +678,7 @@ final class MobileAppController: ObservableObject {
         isRestoringSession = true
         defer { isRestoringSession = false }
         #if canImport(SimplePointShared)
-        let restored = (try? await runtime.restoreLocalSessionOnLaunch())?.boolValue ?? false
+        let restored = (try? await IosRuntimeBridge.shared.restoreLocalSession(runtime: runtime))?.restored ?? false
         syncAllSnapshotsFromKmp()
         if restored {
             Task { [weak self] in
@@ -918,7 +918,7 @@ final class MobileAppController: ObservableObject {
         guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
               let ctx = runtime.workspace.state.value.workspaceContext else { return }
         let nextAction = todo.status.uppercased() == "DONE" ? "REOPEN" : "COMPLETE"
-        let ver = todo.version.map { KotlinLong(value: $0) }
+        let ver = todo.version.map { KotlinLong(longLong: $0) }
         _ = try? await runtime.personal.performTodoAction(discovery: discovery, workspace: ctx, todoId: todo.id, version: ver, action: nextAction)
         syncAllSnapshotsFromKmp()
         #endif
@@ -928,7 +928,7 @@ final class MobileAppController: ObservableObject {
         #if canImport(SimplePointShared)
         guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
               let ctx = runtime.workspace.state.value.workspaceContext else { return }
-        let ver = todo.version.map { KotlinLong(value: $0) }
+        let ver = todo.version.map { KotlinLong(longLong: $0) }
         _ = try? await runtime.personal.deleteTodo(discovery: discovery, workspace: ctx, todoId: todo.id, expectedVersion: ver)
         syncAllSnapshotsFromKmp()
         #endif
@@ -2186,7 +2186,7 @@ final class MobileAppController: ObservableObject {
         languagePreference = IosRuntimeBridge.shared.languagePreference(runtime: runtime)
         activeLocale = IosRuntimeBridge.shared.activeLocale(runtime: runtime)
         publishedApps = ws.publishedAppEntries.map { entry in
-            let parsed = entry.parseAppAndPageIds()
+            let parsed = IosRuntimeBridge.shared.parseAppAndPageIds(entry: entry)
             return PublishedAppItem(
                 id: entry.id,
                 title: entry.title,
@@ -2194,8 +2194,8 @@ final class MobileAppController: ObservableObject {
                 icon: entry.icon,
                 groupTitle: entry.groupTitle ?? "业务应用",
                 menuHierarchy: entry.menuHierarchy,
-                applicationId: parsed?.first as String?,
-                pageId: parsed?.second as String?
+                applicationId: parsed?.applicationId,
+                pageId: parsed?.pageId
             )
         }
 
@@ -2279,9 +2279,9 @@ final class MobileAppController: ObservableObject {
         }
         if let detail = wf.detail {
             let matter = detail.progress?.matter
-            let entries: [(String, String)] = IosRuntimeBridge.shared
+            let entries: [(key: String, value: String)] = IosRuntimeBridge.shared
                 .workflowFormDisplayEntries(form: detail.runtimeForm)
-                .map { ($0.key, $0.value) }
+                .map { (key: $0.key, value: $0.value) }
             workflowDetail = WorkflowDetailModel(
                 loading: detail.loading,
                 title: detail.displayTitle,
@@ -2336,9 +2336,9 @@ final class MobileAppController: ObservableObject {
                     shareFraction: Double(b.shareFraction)
                 )
             }
-            let rows: [[(String, String)]] = IosRuntimeBridge.shared
+            let rows: [[(label: String, value: String)]] = IosRuntimeBridge.shared
                 .analyticsWidgetAlertRows(widget: widget)
-                .map { row in row.map { ($0.key, $0.value) } }
+                .map { row in row.map { (label: $0.key, value: $0.value) } }
             return AnalyticsWidgetItem(
                 id: widget.widgetId,
                 title: widget.title,
@@ -2383,11 +2383,11 @@ final class MobileAppController: ObservableObject {
                         locale: activeLocale
                     )
                 } ?? record.id
-                let summaries: [(String, String)] = ar.cardConfig.summaryFieldIds.compactMap { fid in
+                let summaries: [(label: String, value: String)] = ar.cardConfig.summaryFieldIds.compactMap { fid in
                     guard let field = doc.fieldById(fieldId: fid) else { return nil }
                     return (
-                        field.localizedLabel(locale: activeLocale),
-                        IosRuntimeBridge.shared.formatRecordFieldDisplay(
+                        label: field.localizedLabel(locale: activeLocale),
+                        value: IosRuntimeBridge.shared.formatRecordFieldDisplay(
                             state: ar,
                             record: record,
                             field: field,
@@ -2524,13 +2524,9 @@ final class MobileAppController: ObservableObject {
             return "待按需获取位置"
         }()
         if let fix = att.latestFix {
-            attendanceFixCoordinateText = String(
-                format: "%.5f, %.5f · %@ · 精度 ±%.0fm",
-                fix.latitude,
-                fix.longitude,
-                fix.coordinateSystem.name,
-                fix.accuracyMeters
-            )
+            let coords = String(format: "%.5f, %.5f", fix.latitude, fix.longitude)
+            let acc = String(format: "%.0f", Double(fix.accuracyMeters))
+            attendanceFixCoordinateText = "\(coords) · \(fix.coordinateSystem.name) · 精度 ±\(acc)m"
         } else {
             attendanceFixCoordinateText = ""
         }
@@ -2575,7 +2571,7 @@ final class MobileAppController: ObservableObject {
         contactsAllowExport = ct.capabilities?.allowExportToDeviceContacts ?? true
         contactsActiveSection = ct.activeSection.name
         contactsError = ct.errorMessage
-        contactsOrgBreadcrumb = ct.orgBreadcrumb.map { ($0.id, $0.name) }
+        contactsOrgBreadcrumb = ct.orgBreadcrumb.map { (id: $0.id, name: $0.name) }
         contactsChildOrgs = ct.childOrgs.map {
             ContactOrgItem(id: $0.id, name: $0.name, leaderName: $0.leaderName, totalMemberCount: Int($0.totalMemberCount), hasChildren: $0.hasChildren)
         }

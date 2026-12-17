@@ -24,6 +24,7 @@ import org.simplepoint.mobile.feature.app.AppRecordEditorState
 import org.simplepoint.mobile.feature.contacts.ContactOrgNodeView
 import org.simplepoint.mobile.feature.invoice.OwnershipScope
 import org.simplepoint.mobile.feature.workflow.WorkflowRuntimeForm
+import org.simplepoint.mobile.feature.workspace.MobileAppEntry
 import org.simplepoint.mobile.form.ApplicationFormRecordView
 import org.simplepoint.mobile.form.ApplicationFormRuntimeDetailDefinition
 import org.simplepoint.mobile.form.ApplicationFormRuntimeDocument
@@ -37,6 +38,17 @@ import org.simplepoint.mobile.form.MobileRenderItem
 data class IosKeyValueEntry(
     val key: String,
     val value: String
+)
+
+/** Plain boolean wrapper for suspend results so Swift always receives native `Bool`. */
+data class IosRestoreResult(
+    val restored: Boolean
+)
+
+/** Plain parsed `(applicationId, pageId)` pair avoiding ObjC `KotlinPair<NSString, NSString>` casts. */
+data class IosAppPageIds(
+    val applicationId: String,
+    val pageId: String
 )
 
 /**
@@ -104,6 +116,14 @@ object IosRuntimeBridge {
 
     fun availableAppUpdate(runtime: SimplePointMobileRuntime): MobileAppReleaseMetadata? =
         runtime.availableAppUpdate.value
+
+    suspend fun restoreLocalSession(runtime: SimplePointMobileRuntime): IosRestoreResult =
+        IosRestoreResult(restored = runtime.restoreLocalSessionOnLaunch())
+
+    fun parseAppAndPageIds(entry: MobileAppEntry): IosAppPageIds? =
+        entry.parseAppAndPageIds()?.let { (appId, pageId) ->
+            IosAppPageIds(applicationId = appId, pageId = pageId)
+        }
 
     fun updatePublishedFieldText(
         store: AppFormRuntimeStore,

@@ -82,7 +82,9 @@ jobs:
 
       - name: Build iOS SwiftUI App (iOS Simulator Debug)
         working-directory: iosApp
+        shell: bash
         run: |
+          set -o pipefail
           xcodebuild \
             -project SimplePointMobile.xcodeproj \
             -scheme SimplePointMobile \
@@ -93,11 +95,13 @@ jobs:
             ARCHS=arm64 \
             EXCLUDED_ARCHS=x86_64 \
             CODE_SIGNING_ALLOWED=NO \
-            build
+            build 2>&1 | tee /tmp/xcodebuild-sim.log
 
       - name: Build iOS SwiftUI App (Generic iOS Device Release Unsigned)
         working-directory: iosApp
+        shell: bash
         run: |
+          set -o pipefail
           xcodebuild \
             -project SimplePointMobile.xcodeproj \
             -scheme SimplePointMobile \
@@ -106,7 +110,20 @@ jobs:
             -configuration Release \
             -derivedDataPath build/derived-device \
             CODE_SIGNING_ALLOWED=NO \
-            build
+            build 2>&1 | tee /tmp/xcodebuild-device.log
+
+      - name: Report xcodebuild compiler diagnostics on failure
+        if: failure()
+        shell: bash
+        run: |
+          for log in /tmp/xcodebuild-sim.log /tmp/xcodebuild-device.log; do
+            if [ -f "$log" ]; then
+              echo "=== Diagnostics from $log ==="
+              grep -E "(^|[^a-zA-Z])(fatal error:|error:|ld:|BUILD FAILED)" "$log" | head -n 40 | while IFS= read -r line; do
+                echo "::error::${line}"
+              done
+            fi
+          done
 
       - name: Package unsigned iOS .app artifact
         working-directory: iosApp
