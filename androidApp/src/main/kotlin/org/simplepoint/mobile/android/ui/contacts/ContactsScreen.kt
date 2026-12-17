@@ -99,6 +99,8 @@ import org.simplepoint.mobile.android.theme.LocalSimplePointTheme
 import org.simplepoint.mobile.android.theme.SimplePointStatusBadge
 import org.simplepoint.mobile.android.theme.TenantMarkBadge
 import org.simplepoint.mobile.android.theme.UserAvatar
+import org.simplepoint.mobile.android.ui.common.InfiniteScrollEffect
+import org.simplepoint.mobile.android.ui.common.PaginationListFooter
 import org.simplepoint.mobile.feature.contacts.ContactFavoriteItemView
 import org.simplepoint.mobile.feature.contacts.ContactMemberDetailView
 import org.simplepoint.mobile.feature.contacts.ContactMemberView
@@ -1164,6 +1166,14 @@ private fun OrganizationDrillDownContent(
         else buildLetterIndexMap(state.members.map { it.name }, baseIndex = 2)
     }
 
+    InfiniteScrollEffect(
+        listState = listState,
+        hasMore = state.memberHasNext,
+        isLoading = state.loading,
+        hasError = !state.errorMessage.isNullOrBlank(),
+        onLoadMore = onLoadMore
+    )
+
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -1310,17 +1320,15 @@ private fun OrganizationDrillDownContent(
                         onToggleFavorite = { onToggleFavorite(member) }
                     )
                 }
-                if (state.memberHasNext) {
-                    item {
-                        OutlinedButton(
-                            onClick = onLoadMore,
-                            enabled = !state.loading,
-                            shape = sp.buttonShape,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(tr.loadMore)
-                        }
-                    }
+                item(key = "org_members_pagination_footer") {
+                    PaginationListFooter(
+                        loadedCount = state.members.size,
+                        totalCount = state.memberTotal.coerceAtLeast(state.members.size.toLong()),
+                        hasMore = state.memberHasNext,
+                        loadingMore = state.loading && state.members.isNotEmpty(),
+                        errorMessage = null,
+                        onLoadMore = onLoadMore
+                    )
                 }
             }
         }
@@ -1365,6 +1373,14 @@ private fun ExternalContactsDirectoryContent(
         if (!showIndexRail) emptyMap()
         else buildLetterIndexMap(state.externalContacts.map { it.name }, baseIndex = 2)
     }
+
+    InfiniteScrollEffect(
+        listState = listState,
+        hasMore = state.externalHasNext,
+        isLoading = state.loading,
+        hasError = !state.errorMessage.isNullOrBlank(),
+        onLoadMore = onLoadMore
+    )
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -1465,17 +1481,15 @@ private fun ExternalContactsDirectoryContent(
                         onToggleFavorite = { onToggleFavorite(contact) }
                     )
                 }
-                if (state.externalHasNext) {
-                    item {
-                        OutlinedButton(
-                            onClick = onLoadMore,
-                            enabled = !state.loading,
-                            shape = sp.buttonShape,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(tr.loadMore)
-                        }
-                    }
+                item(key = "external_contacts_pagination_footer") {
+                    PaginationListFooter(
+                        loadedCount = state.externalContacts.size,
+                        totalCount = state.externalTotal.coerceAtLeast(state.externalContacts.size.toLong()),
+                        hasMore = state.externalHasNext,
+                        loadingMore = state.loading && state.externalContacts.isNotEmpty(),
+                        errorMessage = null,
+                        onLoadMore = onLoadMore
+                    )
                 }
             }
         }

@@ -97,9 +97,15 @@ data class TwoFactorConfirmRequest(
 )
 
 @Serializable
+data class TwoFactorDisableRequest(
+    val password: String,
+    val code: String
+)
+
+@Serializable
 data class TwoFactorConfirmResult(
     val twoFactorEnabled: Boolean = true,
-    val requiresRelogin: Boolean = true
+    val requiresRelogin: Boolean = false
 )
 
 data class AccountSecurityUiState(
@@ -113,10 +119,14 @@ data class AccountSecurityUiState(
     val qrLoginPreview: QrLoginPreviewView? = null,
     val qrLoginLoading: Boolean = false,
     val qrLoginSubmitting: Boolean = false,
+    val twoFactorEnabled: Boolean = false,
     val twoFactorEnforced: Boolean = false,
     val twoFactorSetupRequired: Boolean = false,
+    val twoFactorPending: Boolean = false,
+    val twoFactorStatusLoading: Boolean = false,
     val twoFactorSetupChallenge: TwoFactorSetupChallengeView? = null,
     val twoFactorSetupBusy: Boolean = false,
+    val twoFactorDisableBusy: Boolean = false,
     val twoFactorConfirmedRequiresRelogin: Boolean = false,
     val errorMessage: String? = null,
     val statusMessage: String? = null
@@ -142,6 +152,7 @@ class AccountSecurityStore(
     ) {
         loadSessions(discovery, silent = silent)
         loadExternalIdentities(discovery, silent = silent)
+        runCatching { loadTwoFactorStatus(discovery, silent = true) }
     }
 
     suspend fun loadSessions(
@@ -484,46 +495,65 @@ class AccountSecurityStore(
         _state.update { it.copy(qrLoginPreview = null, qrLoginLoading = false, qrLoginSubmitting = false) }
     }
 
-    /** Queries server-derived 2FA enforcement status for the active user. */
+    /** Queries server-derived 2FA enrollment and enforcement status for the active user. */
     suspend fun loadTwoFactorStatus(
         discovery: MobileDiscoveryDocument,
-        knownTwoFactorEnabled: Boolean? = null
-    ): Result<TwoFactorStatusView> = runCatching {
-        val status = runCatching {
-            api.get(
-                discovery = discovery,
-                path = "/common/users/me/2fa/status",
-                deserializer = TwoFactorStatusView.serializer()
-            )
-        }.getOrElse {
-            val policyPath = discovery.endpoints.authPolicy.ifBlank { "/common/system/settings/auth-policy" }
-            val policy = api.get(
-                discovery = discovery,
-                path = policyPath,
-                deserializer = AuthSecurityPolicyView.serializer()
-            )
-            val enabled = knownTwoFactorEnabled == true
-            TwoFactorStatusView(
-                twoFactorEnabled = enabled,
-                twoFactorEnforced = policy.enforceTwoFactor,
-                twoFactorSetupRequired = policy.enforceTwoFactor && !enabled,
-                pending = false
-            )
+        knownTwoFactorEnabled: Boolean? = null,
+        silent: Boolean = false
+    ): Result<TwoFactorStatusView> {
+        if (!silent) {
+            _state.update { it.copy(twoFactorStatusLoading = true, errorMessage = null) }
         }
-        _state.update {
-            it.copy(
-                twoFactorEnforced = status.twoFactorEnforced,
-                twoFactorSetupRequired = status.twoFactorSetupRequired
-            )
+        return runCatching {
+            val status = runCatching {
+                api.get(
+                    discovery = discovery,
+                    path = "/common/users/me/2fa/status",
+                    deserializer = TwoFactorStatusView.serializer()
+                )
+            }.getOrElse {
+                val policyPath = discovery.endpoints.authPolicy.ifBlank { "/common/system/settings/auth-policy" }
+                val policy = api.get(
+                    discovery = discovery,
+                    path = policyPath,
+                    deserializer = AuthSecurityPolicyView.serializer()
+                )
+                val enabled = knownTwoFactorEnabled ?: _state.value.twoFactorEnabled
+                TwoFactorStatusView(
+                    twoFactorEnabled = enabled,
+                    twoFactorEnforced = policy.enforceTwoFactor,
+                    twoFactorSetupRequired = policy.enforceTwoFactor && !enabled,
+                    pending = false
+                )
+            }
+            _state.update {
+                it.copy(
+                    twoFactorStatusLoading = false,
+                    twoFactorEnabled = status.twoFactorEnabled,
+                    twoFactorEnforced = status.twoFactorEnforced,
+                    twoFactorSetupRequired = status.twoFactorSetupRequired,
+                    twoFactorPending = status.pending,
+                    twoFactorSetupChallenge = if (status.twoFactorEnabled) null else it.twoFactorSetupChallenge
+                )
+            }
+            status
+        }.onFailure { ex ->
+            _state.update { current ->
+                current.copy(
+                    twoFactorStatusLoading = false,
+                    errorMessage = if (silent) current.errorMessage else {
+                        (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    }
+                )
+            }
         }
-        status
     }
 
-    /** Generates or retrieves a pending TOTP setup secret for inline mobile 2FA onboarding. */
+    /** Generates or retrieves a pending TOTP setup secret for native mobile 2FA onboarding. */
     suspend fun startTwoFactorSetup(
         discovery: MobileDiscoveryDocument
     ): Result<TwoFactorSetupChallengeView> {
-        _state.update { it.copy(twoFactorSetupBusy = true, errorMessage = null) }
+        _state.update { it.copy(twoFactorSetupBusy = true, errorMessage = null, statusMessage = null) }
         return runCatching {
             val challenge = api.postEmpty(
                 discovery = discovery,
@@ -533,6 +563,7 @@ class AccountSecurityStore(
             _state.update {
                 it.copy(
                     twoFactorSetupBusy = false,
+                    twoFactorPending = true,
                     twoFactorSetupChallenge = challenge,
                     errorMessage = null
                 )
@@ -548,7 +579,7 @@ class AccountSecurityStore(
         }
     }
 
-    /** Confirms inline TOTP enrollment with the 6-digit authenticator code. */
+    /** Confirms native TOTP enrollment with the 6-digit authenticator code. */
     suspend fun confirmTwoFactorSetup(
         discovery: MobileDiscoveryDocument,
         code: String
@@ -559,7 +590,7 @@ class AccountSecurityStore(
             _state.update { it.copy(errorMessage = err.message) }
             return Result.failure(err)
         }
-        _state.update { it.copy(twoFactorSetupBusy = true, errorMessage = null) }
+        _state.update { it.copy(twoFactorSetupBusy = true, errorMessage = null, statusMessage = null) }
         return runCatching {
             val result = api.post(
                 discovery = discovery,
@@ -572,8 +603,10 @@ class AccountSecurityStore(
             _state.update {
                 it.copy(
                     twoFactorSetupBusy = false,
+                    twoFactorEnabled = result.twoFactorEnabled,
+                    twoFactorPending = false,
                     twoFactorSetupChallenge = null,
-                    twoFactorSetupRequired = !result.twoFactorEnabled,
+                    twoFactorSetupRequired = !result.twoFactorEnabled && it.twoFactorEnforced,
                     twoFactorConfirmedRequiresRelogin = result.requiresRelogin,
                     statusMessage = "two_factor_enabled",
                     errorMessage = null
@@ -584,6 +617,58 @@ class AccountSecurityStore(
             _state.update {
                 it.copy(
                     twoFactorSetupBusy = false,
+                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                )
+            }
+        }
+    }
+
+    /** Disables TOTP 2FA after verifying current password and 6-digit dynamic code. */
+    suspend fun disableTwoFactor(
+        discovery: MobileDiscoveryDocument,
+        password: String,
+        code: String
+    ): Result<TwoFactorStatusView> {
+        val cleanPassword = password
+        val cleanCode = code.trim()
+        if (cleanPassword.isBlank()) {
+            val err = IllegalArgumentException("请输入当前登录密码")
+            _state.update { it.copy(errorMessage = err.message) }
+            return Result.failure(err)
+        }
+        if (cleanCode.length != 6 || cleanCode.any { !it.isDigit() }) {
+            val err = IllegalArgumentException("请输入 6 位数字验证码")
+            _state.update { it.copy(errorMessage = err.message) }
+            return Result.failure(err)
+        }
+        _state.update { it.copy(twoFactorDisableBusy = true, errorMessage = null, statusMessage = null) }
+        return runCatching {
+            val status = api.post(
+                discovery = discovery,
+                path = "/common/users/me/2fa/disable",
+                body = TwoFactorDisableRequest(password = cleanPassword, code = cleanCode),
+                serializer = TwoFactorDisableRequest.serializer(),
+                deserializer = TwoFactorStatusView.serializer(),
+                idempotent = false
+            )
+            _state.update {
+                it.copy(
+                    twoFactorDisableBusy = false,
+                    twoFactorEnabled = status.twoFactorEnabled,
+                    twoFactorEnforced = status.twoFactorEnforced,
+                    twoFactorSetupRequired = status.twoFactorSetupRequired,
+                    twoFactorPending = status.pending,
+                    twoFactorSetupChallenge = null,
+                    twoFactorConfirmedRequiresRelogin = false,
+                    statusMessage = "two_factor_disabled",
+                    errorMessage = null
+                )
+            }
+            status
+        }.onFailure { ex ->
+            _state.update {
+                it.copy(
+                    twoFactorDisableBusy = false,
                     errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
                 )
             }

@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CheckCircleOutline
@@ -78,6 +79,8 @@ import org.simplepoint.mobile.core.design.SemanticStatusTone
 import org.simplepoint.mobile.core.design.SimplePointDesignSystem
 import org.simplepoint.mobile.core.server.MobileAppReleaseMetadata
 import org.simplepoint.mobile.core.temporal.TemporalFormatter
+import org.simplepoint.mobile.feature.invoice.InvoiceMoneyFormatter
+import org.simplepoint.mobile.feature.invoice.InvoiceSummaryView
 import org.simplepoint.mobile.feature.personal.NotificationInboxItem
 import org.simplepoint.mobile.feature.personal.PersonalHomeUiState
 import org.simplepoint.mobile.feature.personal.PersonalItemView
@@ -96,6 +99,8 @@ fun HomeScreen(
     personalState: PersonalHomeUiState,
     portalState: PortalUiState = PortalUiState(),
     hasAttendanceAccess: Boolean = false,
+    hasInvoiceAccess: Boolean = false,
+    invoiceSummary: InvoiceSummaryView? = null,
     pinnedAppPaths: List<String> = emptyList(),
     isNetworkOnline: Boolean = true,
     availableAppUpdate: MobileAppReleaseMetadata? = null,
@@ -108,6 +113,7 @@ fun HomeScreen(
     onOpenAnalytics: () -> Unit,
     onOpenAnalyticsDashboard: (String?) -> Unit = { onOpenAnalytics() },
     onOpenAttendance: () -> Unit = {},
+    onOpenInvoiceWallet: () -> Unit = {},
     onOpenPersonalCenter: (PersonalCenterSection, String, Boolean) -> Unit = { _, _, _ -> },
     onOpenWorkflowPending: () -> Unit = {},
     onOpenWorkflowStarted: () -> Unit = {},
@@ -511,6 +517,61 @@ fun HomeScreen(
                                     )
                                     Text(
                                         text = tr.attendanceEntrySubtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = sp.onSurfaceVariantColor
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = sp.onSurfaceVariantColor
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Authorized Invoice Wallet Quick Entry (when server capability `invoice` is enabled)
+            if (hasInvoiceAccess) {
+                item(key = "home-invoice-wallet-entry") {
+                    SimplePointCard(onClick = onOpenInvoiceWallet) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.ReceiptLong,
+                                    contentDescription = null,
+                                    tint = sp.primaryColor,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                Column {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = tr.invoiceEntryTitle,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = sp.onSurfaceColor
+                                        )
+                                        invoiceSummary?.takeIf { it.availableCount > 0L }?.let { sum ->
+                                            SimplePointStatusBadge(
+                                                label = "${sum.availableCount} 张 · ${InvoiceMoneyFormatter.formatCurrency(sum.ownAvailableGross)}",
+                                                tone = SemanticStatusTone.SUCCESS
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = tr.invoiceEntrySubtitle,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = sp.onSurfaceVariantColor
                                     )

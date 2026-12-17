@@ -55,7 +55,9 @@ struct WorkflowListView: View {
                                 systemImage: "checkmark.seal"
                             )
                         } else {
-                            ForEach(controller.workflowTasks) { task in
+                            let tasks = controller.workflowTasks
+                            let prefetchThreshold = max(0, tasks.count - 4)
+                            ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
                                 Button {
                                     Task { await controller.openWorkflowTask(task.id) }
                                 } label: {
@@ -89,7 +91,17 @@ struct WorkflowListView: View {
                                     }
                                 }
                                 .buttonStyle(.plain)
+                                .onAppear {
+                                    if index >= prefetchThreshold,
+                                       controller.workflowHasMore,
+                                       !controller.workflowLoading,
+                                       !controller.workflowLoadingMore,
+                                       controller.workflowError == nil {
+                                        Task { await controller.loadMoreWorkflowItems() }
+                                    }
+                                }
                             }
+                            workflowPaginationFooter(loadedCount: tasks.count)
                         }
                     } else {
                         if controller.workflowInstances.isEmpty && !controller.workflowLoading {
@@ -99,7 +111,9 @@ struct WorkflowListView: View {
                                 systemImage: "doc.text"
                             )
                         } else {
-                            ForEach(controller.workflowInstances) { instance in
+                            let instances = controller.workflowInstances
+                            let prefetchThreshold = max(0, instances.count - 4)
+                            ForEach(Array(instances.enumerated()), id: \.element.id) { index, instance in
                                 Button {
                                     Task { await controller.openWorkflowInstance(instance.id) }
                                 } label: {
@@ -122,7 +136,17 @@ struct WorkflowListView: View {
                                     }
                                 }
                                 .buttonStyle(.plain)
+                                .onAppear {
+                                    if index >= prefetchThreshold,
+                                       controller.workflowHasMore,
+                                       !controller.workflowLoading,
+                                       !controller.workflowLoadingMore,
+                                       controller.workflowError == nil {
+                                        Task { await controller.loadMoreWorkflowItems() }
+                                    }
+                                }
                             }
+                            workflowPaginationFooter(loadedCount: instances.count)
                         }
                     }
                 }
@@ -132,6 +156,43 @@ struct WorkflowListView: View {
             .refreshable {
                 await controller.loadWorkflowTab(controller.workflowTab, keyword: keyword.isEmpty ? nil : keyword)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func workflowPaginationFooter(loadedCount: Int) -> some View {
+        if controller.workflowLoadingMore {
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("正在加载更多...")
+                    .font(.caption)
+                    .foregroundStyle(theme.palette.onSurfaceVariant)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+        } else if controller.workflowHasMore {
+            Button {
+                Task { await controller.loadMoreWorkflowItems() }
+            } label: {
+                Text("加载更多")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(theme.palette.primary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+            }
+            .buttonStyle(.plain)
+            .onAppear {
+                if !controller.workflowLoading && !controller.workflowLoadingMore && controller.workflowError == nil {
+                    Task { await controller.loadMoreWorkflowItems() }
+                }
+            }
+        } else if loadedCount > 0 {
+            let total = max(controller.workflowTotalElements, Int64(loadedCount))
+            Text("已加载全部 \(total) 条")
+                .font(.caption2)
+                .foregroundStyle(theme.palette.onSurfaceVariant)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
         }
     }
 }

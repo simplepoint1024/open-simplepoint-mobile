@@ -5,6 +5,7 @@ struct HomeView: View {
     @ObservedObject var controller: MobileAppController
     let onOpenAnalytics: () -> Void
     let onOpenAttendance: () -> Void
+    let onOpenInvoiceWallet: () -> Void
     let onOpenRoute: (String?) -> Void
 
     @State private var showCreateTodoSheet: Bool = false
@@ -114,6 +115,40 @@ struct HomeView: View {
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(theme.palette.onSurface)
                                     Text("服务端授时 · GPS 围栏 / 企业 Wi-Fi 打卡与月度统计")
+                                        .font(.caption)
+                                        .foregroundStyle(theme.palette.onSurfaceVariant)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption)
+                                    .foregroundStyle(theme.palette.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // Authorized Invoice Wallet Entry (strictly from server capabilities)
+                if controller.hasInvoiceAccess {
+                    Button(action: onOpenInvoiceWallet) {
+                        SimplePointCard {
+                            HStack(spacing: 12) {
+                                Image(systemName: "doc.text.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(theme.palette.primary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text("我的票夹")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(theme.palette.onSurface)
+                                        if let sum = controller.invoiceSummary, sum.availableCount > 0 {
+                                            SimplePointStatusBadge(
+                                                label: String(format: "%lld张 · ¥%.2f", sum.availableCount, sum.ownAvailableGross),
+                                                tone: .success
+                                            )
+                                        }
+                                    }
+                                    Text("导入数电 PDF/XML/OFD · 同事共享与拆票报销")
                                         .font(.caption)
                                         .foregroundStyle(theme.palette.onSurfaceVariant)
                                 }

@@ -40,7 +40,9 @@ struct AppRuntimeListView: View {
                                 systemImage: "doc.text"
                             )
                         } else {
-                            ForEach(controller.appRuntimeRecords) { record in
+                            let records = controller.appRuntimeRecords
+                            let prefetchThreshold = max(0, records.count - 4)
+                            ForEach(Array(records.enumerated()), id: \.element.id) { index, record in
                                 Button {
                                     Task { await controller.openPublishedRecord(record.id, readOnly: !controller.appRuntimeCanEdit) }
                                 } label: {
@@ -71,7 +73,18 @@ struct AppRuntimeListView: View {
                                     }
                                 }
                                 .buttonStyle(.plain)
+                                .onAppear {
+                                    if index >= prefetchThreshold,
+                                       controller.appRuntimeHasMore,
+                                       !controller.appRuntimeLoading,
+                                       !controller.appRuntimeLoadingMore,
+                                       controller.appRuntimeLoadMoreError == nil {
+                                        Task { await controller.loadMorePublishedRecords() }
+                                    }
+                                }
                             }
+
+                            paginationFooter
                         }
                     }
                     .padding(16)
@@ -97,6 +110,54 @@ struct AppRuntimeListView: View {
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var paginationFooter: some View {
+        if controller.appRuntimeLoadingMore {
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("正在加载更多...")
+                    .font(.caption)
+                    .foregroundStyle(theme.palette.onSurfaceVariant)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+        } else if let error = controller.appRuntimeLoadMoreError, !error.isEmpty {
+            Button {
+                Task { await controller.loadMorePublishedRecords() }
+            } label: {
+                Text("\(error) · 点击重试")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(theme.palette.error)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+            }
+            .buttonStyle(.plain)
+        } else if controller.appRuntimeHasMore {
+            Button {
+                Task { await controller.loadMorePublishedRecords() }
+            } label: {
+                Text("加载更多")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(theme.palette.primary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+            }
+            .buttonStyle(.plain)
+            .onAppear {
+                if !controller.appRuntimeLoading && !controller.appRuntimeLoadingMore {
+                    Task { await controller.loadMorePublishedRecords() }
+                }
+            }
+        } else if !controller.appRuntimeRecords.isEmpty {
+            let total = max(controller.appRuntimeTotal, Int64(controller.appRuntimeRecords.count))
+            Text("已加载全部 \(total) 条")
+                .font(.caption2)
+                .foregroundStyle(theme.palette.onSurfaceVariant)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
         }
     }
 }

@@ -75,32 +75,32 @@ object BpmnDiagramParser {
 
     private val NODE_TAG_REGEX = Regex(
         """<(?:[A-Za-z0-9_-]+:)?(startEvent|endEvent|intermediateThrowEvent|intermediateCatchEvent|boundaryEvent|userTask|serviceTask|scriptTask|receiveTask|manualTask|businessRuleTask|sendTask|callActivity|subProcess|task|exclusiveGateway|parallelGateway|inclusiveGateway|eventBasedGateway)\b([^>]*?)/?>""",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        RegexOption.IGNORE_CASE
     )
 
     private val FLOW_TAG_REGEX = Regex(
         """<(?:[A-Za-z0-9_-]+:)?sequenceFlow\b([^>]*?)/?>""",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        RegexOption.IGNORE_CASE
     )
 
     private val SHAPE_BLOCK_REGEX = Regex(
-        """<(?:[A-Za-z0-9_-]+:)?BPMNShape\b([^>]*?)>(.*?)</(?:[A-Za-z0-9_-]+:)?BPMNShape>""",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        """<(?:[A-Za-z0-9_-]+:)?BPMNShape\b([^>]*?)>([\s\S]*?)</(?:[A-Za-z0-9_-]+:)?BPMNShape>""",
+        RegexOption.IGNORE_CASE
     )
 
     private val BOUNDS_TAG_REGEX = Regex(
         """<(?:[A-Za-z0-9_-]+:)?Bounds\b([^>]*?)/?>""",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        RegexOption.IGNORE_CASE
     )
 
     private val EDGE_BLOCK_REGEX = Regex(
-        """<(?:[A-Za-z0-9_-]+:)?BPMNEdge\b([^>]*?)>(.*?)</(?:[A-Za-z0-9_-]+:)?BPMNEdge>""",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        """<(?:[A-Za-z0-9_-]+:)?BPMNEdge\b([^>]*?)>([\s\S]*?)</(?:[A-Za-z0-9_-]+:)?BPMNEdge>""",
+        RegexOption.IGNORE_CASE
     )
 
     private val WAYPOINT_TAG_REGEX = Regex(
         """<(?:[A-Za-z0-9_-]+:)?waypoint\b([^>]*?)/?>""",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        RegexOption.IGNORE_CASE
     )
 
     private val ATTR_REGEX = Regex("""([A-Za-z0-9_:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")

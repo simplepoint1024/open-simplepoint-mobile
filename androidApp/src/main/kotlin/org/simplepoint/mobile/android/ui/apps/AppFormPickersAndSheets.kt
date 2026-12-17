@@ -87,6 +87,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import org.simplepoint.mobile.android.i18n.LocalMobileStrings
+import org.simplepoint.mobile.android.ui.common.PaginationListFooter
 import org.simplepoint.mobile.android.theme.AuthenticatedImageLoader
 import org.simplepoint.mobile.android.theme.LocalAuthenticatedImageScope
 import org.simplepoint.mobile.android.theme.LocalSimplePointTheme
@@ -1310,6 +1311,7 @@ fun RecordSystemMetadataCard(
 fun RelatedRecordsSection(
     tabs: List<RelatedRecordsTabState>,
     onSelectTab: (String) -> Unit,
+    onLoadMoreTab: (String) -> Unit = {},
     onOpenRelatedRecord: (ApplicationFormRuntimeView, ApplicationFormRecordView) -> Unit
 ) {
     if (tabs.isEmpty()) return
@@ -1446,6 +1448,16 @@ fun RelatedRecordsSection(
                                 }
                             }
                         }
+                    }
+                    if (activeTab.hasMore || activeTab.loadingMore || !activeTab.loadMoreError.isNullOrBlank()) {
+                        PaginationListFooter(
+                            loadedCount = activeTab.records.size,
+                            totalCount = activeTab.total,
+                            hasMore = activeTab.hasMore,
+                            loadingMore = activeTab.loadingMore,
+                            errorMessage = activeTab.loadMoreError,
+                            onLoadMore = { onLoadMoreTab(activeTab.key) }
+                        )
                     }
                 }
             }

@@ -107,14 +107,15 @@ class OAuth2PkceCoordinatorTest {
         assertEquals(pending.pkce.challenge, parsed.parameters["code_challenge"])
         assertEquals(pending.state, parsed.parameters["state"])
 
-        // Mismatched state MUST fail with SecurityException
+        // Mismatched state MUST fail with IllegalStateException (KMP-portable security rejection)
         val badState = coordinator.completeAuthorization(
             discovery,
             pending,
             "simplepoint://oauth/callback?code=abc&state=wrong-state"
         )
         assertTrue(badState.isFailure)
-        assertIs<SecurityException>(badState.exceptionOrNull())
+        val badStateError = assertIs<IllegalStateException>(badState.exceptionOrNull())
+        assertTrue(badStateError.message.orEmpty().contains("state"))
 
         // Valid callback exchanges code + verifier and persists into vault
         val ok = coordinator.completeAuthorization(

@@ -17,7 +17,29 @@ struct SimplePointMobileApp: App {
                 systemScheme: systemScheme
             )
             Group {
-                if controller.isAppLocked && controller.isAuthenticated {
+                if !controller.coldLaunchResolved {
+                    VStack(spacing: 16) {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(resolvedTheme.palette.primary.opacity(0.14))
+                            .frame(width: 68, height: 68)
+                            .overlay(
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 30, weight: .semibold))
+                                    .foregroundStyle(resolvedTheme.palette.primary)
+                            )
+                        Text("SimplePoint")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(resolvedTheme.palette.onSurface)
+                        Text("正在进入工作空间")
+                            .font(.caption)
+                            .foregroundStyle(resolvedTheme.palette.onSurfaceVariant)
+                        ProgressView()
+                            .tint(resolvedTheme.palette.primary)
+                            .padding(.top, 4)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(resolvedTheme.palette.workspace.ignoresSafeArea())
+                } else if controller.isAppLocked && controller.isAuthenticated {
                     VStack(spacing: 16) {
                         Image(systemName: "faceid")
                             .font(.system(size: 44))
@@ -36,15 +58,6 @@ struct SimplePointMobileApp: App {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(resolvedTheme.palette.workspace.ignoresSafeArea())
                     .task { _ = await controller.authenticateBiometrics() }
-                } else if controller.isRestoringSession && !controller.isAuthenticated {
-                    VStack(spacing: 12) {
-                        ProgressView()
-                        Text("正在恢复登录状态...")
-                            .font(.caption)
-                            .foregroundStyle(resolvedTheme.palette.onSurfaceVariant)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(resolvedTheme.palette.workspace.ignoresSafeArea())
                 } else if controller.isAuthenticated && !controller.showServerManager {
                     MainShellView(controller: controller)
                 } else {

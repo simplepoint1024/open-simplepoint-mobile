@@ -2,6 +2,7 @@ package org.simplepoint.mobile.android
 
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
@@ -25,6 +26,12 @@ import org.simplepoint.mobile.feature.contacts.ContactsTabSection
 import org.simplepoint.mobile.feature.contacts.ExternalContactInput
 import org.simplepoint.mobile.feature.contacts.ExternalContactScope
 import org.simplepoint.mobile.feature.contacts.FavoriteTargetType
+import org.simplepoint.mobile.feature.invoice.BudgetBasis
+import org.simplepoint.mobile.feature.invoice.CreateManualInvoiceCommand
+import org.simplepoint.mobile.feature.invoice.InvoiceAllocationPreviewItem
+import org.simplepoint.mobile.feature.invoice.InvoiceFieldSelectionPayload
+import org.simplepoint.mobile.feature.invoice.InvoiceWalletScope
+import org.simplepoint.mobile.feature.invoice.ShareTargetType
 import org.simplepoint.mobile.feature.personal.PersonalItemCreateInput
 import org.simplepoint.mobile.feature.personal.PersonalItemView
 import org.simplepoint.mobile.feature.personal.PersonalMessageView
@@ -42,6 +49,7 @@ import org.simplepoint.mobile.feature.workspace.CurrentTenant
 import org.simplepoint.mobile.form.ApplicationFormRecordView
 import org.simplepoint.mobile.form.ApplicationFormRuntimeView
 import org.simplepoint.mobile.form.FormAttachmentItem
+import org.simplepoint.mobile.form.FormComponentDefinition
 import org.simplepoint.mobile.form.FormRecordState
 import org.simplepoint.mobile.form.FormReferenceOption
 import org.simplepoint.mobile.form.FormWorkflowDefinitionSummary
@@ -417,6 +425,69 @@ internal class MainShellBindings(
         }
     }
 
+    // Invoice Management & field.invoice@1
+    val onRefreshInvoiceWallet: () -> Unit = {
+        launchScoped { d, c -> runtime.invoice.refreshWalletAndSummary(d, c) }
+    }
+    val onSelectInvoiceScopeAndSearch: (InvoiceWalletScope, String) -> Unit = { scopeFilter, kw ->
+        launchScoped { d, c -> runtime.invoice.loadWallet(d, c, scope = scopeFilter, keyword = kw, page = 0, append = false) }
+    }
+    val onLoadMoreInvoiceWallet: () -> Unit = {
+        launchScoped { d, c -> runtime.invoice.loadMoreWallet(d, c) }
+    }
+    val onCreateManualInvoice: (CreateManualInvoiceCommand, () -> Unit) -> Unit = { cmd, onDone ->
+        launchScoped { d, c ->
+            runtime.invoice.createManualInvoice(d, c, cmd)
+                .onSuccess {
+                    showToast("发票已录入票夹")
+                    onDone()
+                }
+                .onFailure { ex -> showToast(ex.message ?: "手工录票失败") }
+        }
+    }
+    val onVerifyInvoice: (String) -> Unit = { invoiceId ->
+        launchScoped { d, c ->
+            runtime.invoice.verifyInvoice(d, c, invoiceId)
+                .onSuccess { res -> showToast(res.message?.takeIf { it.isNotBlank() } ?: "验真完成") }
+                .onFailure { ex -> showToast(ex.message ?: "发票验真失败") }
+        }
+    }
+    val onOpenInvoiceShares: (String) -> Unit = { invoiceId ->
+        launchScoped { d, c -> runtime.invoice.loadShares(d, c, invoiceId) }
+    }
+    val onCreateInvoiceShare: (String, ShareTargetType, String?, String?, Double?) -> Unit = { invId, type, tid, tname, maxGross ->
+        launchScoped { d, c ->
+            runtime.invoice.shareInvoice(d, c, invId, type, tid, tname, maxGross)
+                .onSuccess { showToast("已分享发票") }
+                .onFailure { ex -> showToast(ex.message ?: "分享失败") }
+        }
+    }
+    val onRevokeInvoiceShare: (String, String) -> Unit = { invId, grantId ->
+        launchScoped { d, c ->
+            runtime.invoice.revokeShare(d, c, invId, grantId)
+                .onSuccess { showToast("已撤回共享") }
+                .onFailure { ex -> showToast(ex.message ?: "撤回失败") }
+        }
+    }
+    val onOpenInvoiceTrace: (String) -> Unit = { invoiceId ->
+        launchScoped { d, c -> runtime.invoice.loadTraceability(d, c, invoiceId) }
+    }
+    val onPreviewInvoiceSplit: (List<InvoiceAllocationPreviewItem>, BudgetBasis?, String?) -> Unit = { items, basis, reqVer ->
+        launchScoped { d, c -> runtime.invoice.previewSplit(d, c, items, basis, reqVer) }
+    }
+    val onApplyInvoiceSelection: (String, InvoiceFieldSelectionPayload?, FormComponentDefinition?, String?, Int?) -> Unit =
+        { fieldId, payload, comp, detailId, rowIdx ->
+            runtime.appRuntime.applyInvoiceFieldSelection(
+                workspace = runtime.workspace.state.value.workspaceContext,
+                fieldId = fieldId,
+                payload = payload,
+                component = comp,
+                detailId = detailId,
+                detailRowIndex = rowIdx,
+                locale = activeLocale
+            )
+        }
+
     // App Form Runtime
     val onOpenPublishedPage: (String, String) -> Unit = { appId, pageId -> launchScoped { d, c -> runtime.appRuntime.openPage(d, c, appId, pageId) } }
     val onOpenPublishedPageRecord: (String?, String, String?) -> Unit = { rawAppId, pageId, recordId ->
@@ -482,6 +553,9 @@ internal class MainShellBindings(
     val onSearchReferences: (String, String, String, String?, Int?) -> Unit = { relId, fid, kw, did, rIdx ->
         launchScoped { d, c -> runtime.appRuntime.searchReferences(d, c, relId, fid, kw, did, rIdx) }
     }
+    val onLoadMoreReferences: () -> Unit = {
+        launchScoped { d, c -> runtime.appRuntime.loadMoreReferences(d, c) }
+    }
     val onSelectReferenceOption: (String, String, FormReferenceOption?, String?, Int?) -> Unit = { relId, fid, opt, did, rIdx ->
         launchScoped { d, c -> runtime.appRuntime.selectReferenceOption(d, c, relId, fid, opt, did, rIdx, activeLocale) }
     }
@@ -531,6 +605,7 @@ internal class MainShellBindings(
     val onDismissTopScene: () -> Unit = { runtime.appRuntime.dismissTopScene(runtime.workspace.state.value.workspaceContext, activeLocale) }
     val onResetForm: () -> Unit = { runtime.appRuntime.resetEditorValues(runtime.workspace.state.value.workspaceContext, activeLocale) }
     val onSelectRelatedTab: (String, Boolean) -> Unit = { key, drill -> launchScoped { d, c -> runtime.appRuntime.loadRelatedTabRecords(d, c, key, drill) } }
+    val onLoadMoreRelatedTab: (String, Boolean) -> Unit = { key, drill -> launchScoped { d, c -> runtime.appRuntime.loadMoreRelatedTabRecords(d, c, key, drill) } }
     val onOpenRelatedRecord: (ApplicationFormRuntimeView, ApplicationFormRecordView) -> Unit = { desc, rec ->
         launchScoped { d, c ->
             runtime.appRuntime.openRelatedRecordDetail(d, c, desc, rec, activeLocale)
@@ -582,6 +657,7 @@ internal class MainShellBindings(
     val onRunGlobalSearch: (String) -> Unit = { q -> scope.launch { runtime.runGlobalSearch(q) } }
     val onToggleBiometricLock: (Boolean) -> Unit = { enabled ->
         if (enabled) {
+            runtime.appLock.suppressNextBackgroundLock(SystemClock.elapsedRealtime(), 60_000L)
             DeviceBiometricHelper.authenticate(
                 activity = activity,
                 title = biometricTitleProvider(),
@@ -595,6 +671,7 @@ internal class MainShellBindings(
     }
     val onOpenUpdateUrl: (String) -> Unit = { url ->
         val resolved = runtime.resolveDownloadUrl(url)
+        runtime.appLock.suppressNextBackgroundLock(SystemClock.elapsedRealtime())
         runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(resolved))) }
     }
     val onCheckForAppUpdate: () -> Unit = {
@@ -645,6 +722,7 @@ internal class MainShellBindings(
     val onLinkExternalIdentity: (ExternalIdentityConnectionView) -> Unit = { provider ->
         launchWithDiscovery { d, _ ->
             runtime.accountSecurity.requestExternalLinkUrl(d, provider.registrationId).onSuccess { url ->
+                runtime.appLock.suppressNextBackgroundLock(SystemClock.elapsedRealtime())
                 CustomTabsOAuthLauncher.launch(activity, url, primaryToolbarColor())
             }
         }
@@ -652,9 +730,39 @@ internal class MainShellBindings(
     val onUnlinkExternalIdentity: (ExternalIdentityConnectionView) -> Unit = { provider ->
         launchWithDiscovery { d, _ -> runtime.accountSecurity.unlinkExternalIdentity(d, provider.registrationId) }
     }
-    val onOpenTwoFactorSetup: () -> Unit = {
-        runtime.serverProfiles.state.value.activeDiscovery?.let { d ->
-            CustomTabsOAuthLauncher.launch(activity, runtime.accountSecurity.buildTwoFactorSetupUrl(d), primaryToolbarColor())
+    val onRefreshTwoFactorStatus: () -> Unit = {
+        launchWithDiscovery { d, c ->
+            val profile = runCatching { runtime.userProfile.loadProfile(d, c).getOrNull() }.getOrNull()
+            runtime.accountSecurity.loadTwoFactorStatus(
+                discovery = d,
+                knownTwoFactorEnabled = profile?.twoFactorEnabled,
+                silent = false
+            )
+        }
+    }
+    val onStartTwoFactorSetup: () -> Unit = {
+        launchWithDiscovery { d, _ -> runtime.accountSecurity.startTwoFactorSetup(d) }
+    }
+    val onConfirmTwoFactorSetup: (String) -> Unit = { code ->
+        launchWithDiscovery { d, c ->
+            runtime.accountSecurity.confirmTwoFactorSetup(d, code).onSuccess {
+                runCatching { runtime.userProfile.loadProfile(d, c) }
+            }
+        }
+    }
+    val onDisableTwoFactor: (String, String) -> Unit = { password, code ->
+        launchWithDiscovery { d, c ->
+            runtime.accountSecurity.disableTwoFactor(d, password, code).onSuccess {
+                runCatching { runtime.userProfile.loadProfile(d, c) }
+            }
+        }
+    }
+    val onOpenAuthenticatorUri: (String) -> Unit = { otpauthUrl ->
+        runtime.appLock.suppressNextBackgroundLock(SystemClock.elapsedRealtime())
+        runCatching {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(otpauthUrl)))
+        }.onFailure {
+            showToast("本机未检测到身份验证器应用，请复制密钥后在验证器中手动添加")
         }
     }
 }

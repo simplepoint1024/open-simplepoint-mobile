@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -73,6 +74,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.simplepoint.mobile.android.i18n.LocalMobileStrings
+import org.simplepoint.mobile.android.ui.common.InfiniteScrollEffect
+import org.simplepoint.mobile.android.ui.common.PaginationListFooter
 import org.simplepoint.mobile.android.theme.LocalSimplePointTheme
 import org.simplepoint.mobile.android.theme.SimplePointCard
 import org.simplepoint.mobile.android.theme.SimplePointEmptyState
@@ -331,7 +334,36 @@ fun PersonalCenterScreen(
             PersonalCenterSection.MESSAGES ->
                 personalState.notificationsLoading || personalState.personalMessagesLoading || personalState.notificationActionBusy
         }
+        val listState = rememberLazyListState()
+        val hasMoreCurrent = when (section) {
+            PersonalCenterSection.ITEMS -> personalState.itemsList.size < personalState.itemsTotal
+            PersonalCenterSection.TODOS -> personalState.todosList.size < personalState.todosTotal
+            PersonalCenterSection.MESSAGES -> if (messagesSubTab == "BUSINESS") {
+                personalState.personalMessages.size < personalState.personalMessagesTotal
+            } else {
+                personalState.notifications.size < personalState.notificationsTotal
+            }
+        }
+        InfiniteScrollEffect(
+            listState = listState,
+            hasMore = hasMoreCurrent,
+            isLoading = loading,
+            hasError = !personalState.errorMessage.isNullOrBlank(),
+            prefetchDistance = 4,
+            onLoadMore = {
+                when (section) {
+                    PersonalCenterSection.ITEMS -> onLoadItems(itemsView, itemsKeyword, false)
+                    PersonalCenterSection.TODOS -> onLoadTodos(todosStatus, todosKeyword, false)
+                    PersonalCenterSection.MESSAGES -> if (messagesSubTab == "BUSINESS") {
+                        onLoadPersonalMessages(businessMsgView, businessMsgKeyword, false)
+                    } else {
+                        onLoadNotifications(notifUnreadOnly, false)
+                    }
+                }
+            }
+        )
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
@@ -453,13 +485,15 @@ fun PersonalCenterScreen(
                         items(personalState.itemsList, key = { "pi-${it.id}" }) { item ->
                             PersonalItemCard(item = item, onClick = { selectedItem = item })
                         }
-                        if (personalState.itemsList.size < personalState.itemsTotal) {
-                            item {
-                                OutlinedButton(
-                                    onClick = { onLoadItems(itemsView, itemsKeyword, false) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = sp.buttonShape
-                                ) { Text(tr.loadMore) }
+                        if (personalState.itemsList.isNotEmpty()) {
+                            item(key = "pi-footer") {
+                                PaginationListFooter(
+                                    loadedCount = personalState.itemsList.size,
+                                    totalCount = personalState.itemsTotal,
+                                    hasMore = personalState.itemsList.size < personalState.itemsTotal,
+                                    loadingMore = personalState.itemsLoading && personalState.itemsList.isNotEmpty(),
+                                    onLoadMore = { onLoadItems(itemsView, itemsKeyword, false) }
+                                )
                             }
                         }
                     }
@@ -622,13 +656,15 @@ fun PersonalCenterScreen(
                                 }
                             }
                         }
-                        if (personalState.todosList.size < personalState.todosTotal) {
-                            item {
-                                OutlinedButton(
-                                    onClick = { onLoadTodos(todosStatus, todosKeyword, false) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = sp.buttonShape
-                                ) { Text(tr.loadMore) }
+                        if (personalState.todosList.isNotEmpty()) {
+                            item(key = "pt-footer") {
+                                PaginationListFooter(
+                                    loadedCount = personalState.todosList.size,
+                                    totalCount = personalState.todosTotal,
+                                    hasMore = personalState.todosList.size < personalState.todosTotal,
+                                    loadingMore = personalState.todosLoading && personalState.todosList.isNotEmpty(),
+                                    onLoadMore = { onLoadTodos(todosStatus, todosKeyword, false) }
+                                )
                             }
                         }
                     }
@@ -795,13 +831,15 @@ fun PersonalCenterScreen(
                                     }
                                 }
                             }
-                            if (personalState.personalMessages.size < personalState.personalMessagesTotal) {
-                                item {
-                                    OutlinedButton(
-                                        onClick = { onLoadPersonalMessages(businessMsgView, businessMsgKeyword, false) },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = sp.buttonShape
-                                    ) { Text(tr.loadMore) }
+                            if (personalState.personalMessages.isNotEmpty()) {
+                                item(key = "pm-footer") {
+                                    PaginationListFooter(
+                                        loadedCount = personalState.personalMessages.size,
+                                        totalCount = personalState.personalMessagesTotal,
+                                        hasMore = personalState.personalMessages.size < personalState.personalMessagesTotal,
+                                        loadingMore = personalState.personalMessagesLoading && personalState.personalMessages.isNotEmpty(),
+                                        onLoadMore = { onLoadPersonalMessages(businessMsgView, businessMsgKeyword, false) }
+                                    )
                                 }
                             }
                         }
@@ -885,13 +923,15 @@ fun PersonalCenterScreen(
                                 }
                             }
                         }
-                        if (personalState.notifications.size < personalState.notificationsTotal) {
-                            item {
-                                OutlinedButton(
-                                    onClick = { onLoadNotifications(notifUnreadOnly, false) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = sp.buttonShape
-                                ) { Text(tr.loadMore) }
+                        if (personalState.notifications.isNotEmpty()) {
+                            item(key = "pn-footer") {
+                                PaginationListFooter(
+                                    loadedCount = personalState.notifications.size,
+                                    totalCount = personalState.notificationsTotal,
+                                    hasMore = personalState.notifications.size < personalState.notificationsTotal,
+                                    loadingMore = personalState.notificationsLoading && personalState.notifications.isNotEmpty(),
+                                    onLoadMore = { onLoadNotifications(notifUnreadOnly, false) }
+                                )
                             }
                         }
                     }

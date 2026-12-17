@@ -55,7 +55,8 @@ object ApiScopeRules {
         ScopeRule(tenantScoped = false, prefix = "/common/system/settings/auth-policy", exact = true),
         ScopeRule(tenantScoped = false, prefix = "/common/notifications/devices"),
         ScopeRule(tenantScoped = true, prefix = "/common/resources/service-routes"),
-        ScopeRule(tenantScoped = false, prefix = "/common/i18n"),
+        ScopeRule(tenantScoped = false, prefix = "/common/i18n/languages/mapping", exact = true),
+        ScopeRule(tenantScoped = false, prefix = "/common/i18n/messages/mapping", exact = true),
         ScopeRule(tenantScoped = false, prefix = "/common/tenants/current-roles"),
         ScopeRule(tenantScoped = false, prefix = "/common/tenants/current"),
         ScopeRule(tenantScoped = false, prefix = CONTEXT_ID_PATH)

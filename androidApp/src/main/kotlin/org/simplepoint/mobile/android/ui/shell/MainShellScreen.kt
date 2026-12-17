@@ -77,12 +77,14 @@ import org.simplepoint.mobile.android.ui.contacts.ContactsScreen
 import org.simplepoint.mobile.android.ui.home.HomeScreen
 import org.simplepoint.mobile.android.ui.home.PersonalCenterScreen
 import org.simplepoint.mobile.android.ui.home.PersonalCenterSection
+import org.simplepoint.mobile.android.ui.invoice.InvoiceWalletScreen
 import org.simplepoint.mobile.android.ui.profile.AccountSecurityScreen
 import org.simplepoint.mobile.android.ui.profile.MyPermissionsScreen
 import org.simplepoint.mobile.android.ui.profile.ProfileScreen
 import org.simplepoint.mobile.android.ui.profile.SettingsScreen
 import org.simplepoint.mobile.android.ui.profile.UserProfileScreen
 import org.simplepoint.mobile.android.ui.search.GlobalSearchOverlay
+import org.simplepoint.mobile.android.ui.security.TwoFactorSettingsScreen
 import org.simplepoint.mobile.android.ui.workflow.StartOrResubmitWorkflowSheet
 import org.simplepoint.mobile.android.ui.workflow.WorkflowDetailScreen
 import org.simplepoint.mobile.android.ui.workflow.WorkflowScreen
@@ -105,6 +107,13 @@ import org.simplepoint.mobile.feature.contacts.ContactsUiState
 import org.simplepoint.mobile.feature.contacts.ExternalContactInput
 import org.simplepoint.mobile.feature.contacts.ExternalContactScope
 import org.simplepoint.mobile.feature.contacts.FavoriteTargetType
+import org.simplepoint.mobile.feature.invoice.BudgetBasis
+import org.simplepoint.mobile.feature.invoice.CreateManualInvoiceCommand
+import org.simplepoint.mobile.feature.invoice.InvoiceAllocationPreviewItem
+import org.simplepoint.mobile.feature.invoice.InvoiceFieldSelectionPayload
+import org.simplepoint.mobile.feature.invoice.InvoiceUiState
+import org.simplepoint.mobile.feature.invoice.InvoiceWalletScope
+import org.simplepoint.mobile.feature.invoice.ShareTargetType
 import org.simplepoint.mobile.feature.personal.NotificationInboxItem
 import org.simplepoint.mobile.feature.personal.PersonalHomeUiState
 import org.simplepoint.mobile.feature.personal.PersonalItemCreateInput
@@ -131,6 +140,7 @@ import org.simplepoint.mobile.feature.workspace.WorkspaceUiState
 import org.simplepoint.mobile.form.ApplicationFormRecordView
 import org.simplepoint.mobile.form.ApplicationFormRuntimeView
 import org.simplepoint.mobile.form.FormAttachmentItem
+import org.simplepoint.mobile.form.FormComponentDefinition
 import org.simplepoint.mobile.form.FormReferenceOption
 import org.simplepoint.mobile.form.FormWorkflowDefinitionSummary
 import org.simplepoint.mobile.form.IdentityDirectoryKind
@@ -146,6 +156,7 @@ fun MainShellScreen(
     analyticsState: AnalyticsUiState,
     attendanceState: AttendanceUiState,
     contactsState: ContactsUiState,
+    invoiceState: InvoiceUiState = InvoiceUiState(),
     userProfileState: UserProfileUiState = UserProfileUiState(),
     accountSecurityState: AccountSecurityUiState = AccountSecurityUiState(),
     globalSearchState: GlobalSearchUiState = GlobalSearchUiState(),
@@ -265,6 +276,7 @@ fun MainShellScreen(
     onUpsertDetailRow: (String, Int?, Map<String, JsonElement?>) -> Unit,
     onRemoveDetailRow: (String, Int) -> Unit,
     onSearchReferences: (String, String, String, String?, Int?) -> Unit,
+    onLoadMoreReferences: () -> Unit = {},
     onSelectReferenceOption: (String, String, FormReferenceOption?, String?, Int?) -> Unit,
     onRefreshReferenceMapping: (String, String, String?, String?, String?, Int?) -> Unit,
     onConfirmReferenceMapping: (PendingReferenceMappingUiState, Set<String>) -> Unit,
@@ -284,6 +296,7 @@ fun MainShellScreen(
     onDismissTopScene: () -> Unit,
     onResetForm: () -> Unit,
     onSelectRelatedTab: (String, Boolean) -> Unit,
+    onLoadMoreRelatedTab: (String, Boolean) -> Unit = { _, _ -> },
     onOpenRelatedRecord: (ApplicationFormRuntimeView, ApplicationFormRecordView) -> Unit,
     onPreviewCalculation: () -> Unit,
     onSavePublishedDraft: () -> Unit,
@@ -333,8 +346,29 @@ fun MainShellScreen(
     onRevokeOtherSessions: () -> Unit = {},
     onLinkExternalIdentity: (ExternalIdentityConnectionView) -> Unit = {},
     onUnlinkExternalIdentity: (ExternalIdentityConnectionView) -> Unit = {},
-    onOpenTwoFactorSetup: () -> Unit = {},
-    onClearAccountSecurityMessages: () -> Unit = {}
+    onRefreshTwoFactorStatus: () -> Unit = {},
+    onStartTwoFactorSetup: () -> Unit = {},
+    onConfirmTwoFactorSetup: (String) -> Unit = {},
+    onDisableTwoFactor: (String, String) -> Unit = { _, _ -> },
+    onOpenAuthenticatorUri: (String) -> Unit = {},
+    onClearAccountSecurityMessages: () -> Unit = {},
+    onRefreshInvoiceWallet: () -> Unit = {},
+    onSelectInvoiceScopeAndSearch: (InvoiceWalletScope, String) -> Unit = { _, _ -> },
+    onLoadMoreInvoiceWallet: () -> Unit = {},
+    onImportInvoiceFile: () -> Unit = {},
+    onCaptureInvoicePhoto: () -> Unit = {},
+    onCreateManualInvoice: (CreateManualInvoiceCommand, () -> Unit) -> Unit = { _, _ -> },
+    onVerifyInvoice: (String) -> Unit = {},
+    onOpenInvoiceShares: (String) -> Unit = {},
+    onCloseInvoiceShares: () -> Unit = {},
+    onCreateInvoiceShare: (String, ShareTargetType, String?, String?, Double?) -> Unit = { _, _, _, _, _ -> },
+    onRevokeInvoiceShare: (String, String) -> Unit = { _, _ -> },
+    onOpenInvoiceTrace: (String) -> Unit = {},
+    onCloseInvoiceTrace: () -> Unit = {},
+    onClearInvoiceFeedback: () -> Unit = {},
+    onPreviewInvoiceSplit: (List<InvoiceAllocationPreviewItem>, BudgetBasis?, String?) -> Unit = { _, _, _ -> },
+    onClearInvoicePreview: () -> Unit = {},
+    onApplyInvoiceSelection: (String, InvoiceFieldSelectionPayload?, FormComponentDefinition?, String?, Int?) -> Unit = { _, _, _, _, _ -> }
 ) {
     val sp = LocalSimplePointTheme.current
     val tr = LocalMobileStrings.current
@@ -342,15 +376,19 @@ fun MainShellScreen(
     var activeTab by remember { mutableStateOf(MobileTab.HOME) }
     var showAnalyticsOverlay by remember { mutableStateOf(false) }
     var showAttendanceOverlay by remember { mutableStateOf(false) }
+    var showInvoiceWalletOverlay by remember { mutableStateOf(false) }
     var showSettingsOverlay by remember { mutableStateOf(false) }
     var showUserProfileOverlay by remember { mutableStateOf(false) }
     var showMyPermissionsOverlay by remember { mutableStateOf(false) }
     var showAccountSecurityOverlay by remember { mutableStateOf(false) }
+    var showTwoFactorSettingsOverlay by remember { mutableStateOf(false) }
     var showGlobalSearchOverlay by remember { mutableStateOf(false) }
     var personalCenterOverlay by remember { mutableStateOf<PersonalCenterOverlayRequest?>(null) }
     var scannedPlainText by remember { mutableStateOf<String?>(null) }
     var showTenantSheet by remember { mutableStateOf(false) }
     val hasAttendanceAccess = serverState.activeDiscovery?.capabilities?.attendance == true
+    val hasInvoiceAccess = serverState.activeDiscovery?.capabilities?.invoice == true &&
+        !workspaceState.workspaceContext?.tenantId.isNullOrBlank()
     val hasContactsAccess = serverState.activeDiscovery?.capabilities?.contacts == true &&
         workspaceState.workspaceContext?.scopeType != org.simplepoint.mobile.core.auth.WorkspaceScopeType.PLATFORM &&
         workspaceState.workspaceContext?.scopeType != org.simplepoint.mobile.core.auth.WorkspaceScopeType.SYSTEM
@@ -441,6 +479,9 @@ fun MainShellScreen(
                 val routeAction = MobileQrRouter.parseRoutePath(raw)
                 if (routeAction != null && routeAction !is MobileQrAction.PlainValue) {
                     dispatchMobileQrAction(routeAction)
+                } else if (raw.contains("invoice", ignoreCase = true) && hasInvoiceAccess) {
+                    showInvoiceWalletOverlay = true
+                    onRefreshInvoiceWallet()
                 } else if (raw.contains("workflow", ignoreCase = true) && workspaceState.visibleTabs.contains(MobileTab.WORKFLOW)) {
                     activeTab = MobileTab.WORKFLOW
                 }
@@ -542,6 +583,7 @@ fun MainShellScreen(
             onOpenReferenceDetail = onOpenReferenceDetail,
             onDownloadOpenAttachment = onDownloadOpenAttachment,
             onSelectRelatedTab = { tabKey -> onSelectRelatedTab(tabKey, true) },
+            onLoadMoreRelatedTab = { tabKey -> onLoadMoreRelatedTab(tabKey, true) },
             onOpenRelatedRecord = onOpenRelatedRecord
         )
         return
@@ -620,6 +662,7 @@ fun MainShellScreen(
             onUpsertDetailRow = onUpsertDetailRow,
             onRemoveDetailRow = onRemoveDetailRow,
             onOpenReferenceSearch = onSearchReferences,
+            onLoadMoreReferences = onLoadMoreReferences,
             onSelectReferenceOption = onSelectReferenceOption,
             onRefreshReferenceMapping = onRefreshReferenceMapping,
             onConfirmReferenceMapping = onConfirmReferenceMapping,
@@ -641,9 +684,19 @@ fun MainShellScreen(
             onDismissTopScene = onDismissTopScene,
             onResetForm = onResetForm,
             onSelectRelatedTab = { tabKey -> onSelectRelatedTab(tabKey, false) },
+            onLoadMoreRelatedTab = { tabKey -> onLoadMoreRelatedTab(tabKey, false) },
             onOpenRelatedRecord = onOpenRelatedRecord,
             onOpenWorkflowProgress = onOpenWorkflowInstanceById,
             onRetrySubmission = onRetryRecordSubmission,
+            hasInvoiceAccess = hasInvoiceAccess,
+            invoiceState = invoiceState,
+            onLoadInvoiceWallet = onSelectInvoiceScopeAndSearch,
+            onLoadMoreInvoiceWallet = onLoadMoreInvoiceWallet,
+            onImportInvoiceFile = onImportInvoiceFile,
+            onCaptureInvoicePhoto = onCaptureInvoicePhoto,
+            onPreviewInvoiceSplit = onPreviewInvoiceSplit,
+            onClearInvoicePreview = onClearInvoicePreview,
+            onApplyInvoiceSelection = onApplyInvoiceSelection,
             onPreviewCalculation = onPreviewCalculation,
             onSaveDraft = onSavePublishedDraft,
             onSubmit = onSubmitPublishedRecord
@@ -817,6 +870,28 @@ fun MainShellScreen(
         return
     }
 
+    if (showInvoiceWalletOverlay && hasInvoiceAccess) {
+        InvoiceWalletScreen(
+            state = invoiceState,
+            onBack = { showInvoiceWalletOverlay = false },
+            onRefresh = onRefreshInvoiceWallet,
+            onSelectScopeAndSearch = onSelectInvoiceScopeAndSearch,
+            onLoadMore = onLoadMoreInvoiceWallet,
+            onImportInvoiceFile = onImportInvoiceFile,
+            onCaptureInvoicePhoto = onCaptureInvoicePhoto,
+            onCreateManualInvoice = onCreateManualInvoice,
+            onVerifyInvoice = onVerifyInvoice,
+            onOpenShares = onOpenInvoiceShares,
+            onCloseShares = onCloseInvoiceShares,
+            onCreateShare = onCreateInvoiceShare,
+            onRevokeShare = onRevokeInvoiceShare,
+            onOpenTrace = onOpenInvoiceTrace,
+            onCloseTrace = onCloseInvoiceTrace,
+            onClearFeedback = onClearInvoiceFeedback
+        )
+        return
+    }
+
     if (showUserProfileOverlay) {
         UserProfileScreen(
             state = userProfileState,
@@ -851,17 +926,38 @@ fun MainShellScreen(
         return
     }
 
+    if (showTwoFactorSettingsOverlay) {
+        TwoFactorSettingsScreen(
+            state = accountSecurityState,
+            fallbackTwoFactorEnabled = userProfileState.profile?.twoFactorEnabled == true,
+            onBack = {
+                showTwoFactorSettingsOverlay = false
+                onClearAccountSecurityMessages()
+            },
+            onRefreshStatus = onRefreshTwoFactorStatus,
+            onStartSetup = onStartTwoFactorSetup,
+            onConfirmSetup = onConfirmTwoFactorSetup,
+            onDisableTwoFactor = onDisableTwoFactor,
+            onOpenAuthenticatorUri = onOpenAuthenticatorUri,
+            onClearMessages = onClearAccountSecurityMessages
+        )
+        return
+    }
+
     if (showAccountSecurityOverlay) {
         AccountSecurityScreen(
             state = accountSecurityState,
-            twoFactorEnabled = userProfileState.profile?.twoFactorEnabled == true,
+            twoFactorEnabled = accountSecurityState.twoFactorEnabled || userProfileState.profile?.twoFactorEnabled == true,
             onBack = { showAccountSecurityOverlay = false },
             onRefresh = onLoadAccountSecurity,
             onRevokeSession = onRevokeSession,
             onRevokeOtherSessions = onRevokeOtherSessions,
             onLinkExternalIdentity = onLinkExternalIdentity,
             onUnlinkExternalIdentity = onUnlinkExternalIdentity,
-            onOpenTwoFactorSetup = onOpenTwoFactorSetup,
+            onOpenTwoFactorSetup = {
+                onClearAccountSecurityMessages()
+                showTwoFactorSettingsOverlay = true
+            },
             onOpenChangePassword = {
                 showAccountSecurityOverlay = false
                 showUserProfileOverlay = true
@@ -1083,6 +1179,8 @@ fun MainShellScreen(
                     personalState = personalState,
                     portalState = portalState,
                     hasAttendanceAccess = hasAttendanceAccess,
+                    hasInvoiceAccess = hasInvoiceAccess,
+                    invoiceSummary = invoiceState.summary,
                     pinnedAppPaths = pinnedAppPaths,
                     isNetworkOnline = isNetworkOnline,
                     availableAppUpdate = availableAppUpdate,
@@ -1107,6 +1205,10 @@ fun MainShellScreen(
                     onOpenAttendance = {
                         showAttendanceOverlay = true
                         onRefreshAttendance(false)
+                    },
+                    onOpenInvoiceWallet = {
+                        showInvoiceWalletOverlay = true
+                        onRefreshInvoiceWallet()
                     },
                     onOpenPersonalCenter = { section, itemsView, unreadOnly ->
                         personalCenterOverlay = PersonalCenterOverlayRequest(section, itemsView, unreadOnly)

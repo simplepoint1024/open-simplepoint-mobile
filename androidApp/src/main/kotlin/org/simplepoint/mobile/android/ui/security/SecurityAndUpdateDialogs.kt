@@ -4,7 +4,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,8 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.LaptopMac
@@ -35,15 +41,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import org.simplepoint.mobile.android.platform.ApkDownloadState
@@ -338,13 +348,19 @@ fun MandatoryTwoFactorDialog(
     errorMessage: String?,
     onStartInlineSetup: () -> Unit,
     onConfirmInlineCode: (String) -> Unit,
-    onOpenBrowserSetup: () -> Unit,
+    onOpenAuthenticatorUri: (String) -> Unit,
     onRefreshStatus: () -> Unit,
     onLogout: () -> Unit
 ) {
     val sp = LocalSimplePointTheme.current
     val context = LocalContext.current
     var code by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        if (challenge == null && !busy && !confirmedRequiresRelogin) {
+            onStartInlineSetup()
+        }
+    }
 
     AlertDialog(
         onDismissRequest = {},
@@ -373,12 +389,48 @@ fun MandatoryTwoFactorDialog(
                     )
                 } else {
                     Text(
-                        text = "系统已开启“强制用户开启 2FA”安全策略。请立即绑定身份验证器（如 Google / Microsoft Authenticator）以继续使用系统。",
+                        text = "系统已开启“强制用户开启 2FA”安全策略。请立即在应用内绑定身份验证器以继续使用系统。",
                         style = MaterialTheme.typography.bodySmall,
                         color = sp.onSurfaceVariantColor
                     )
 
                     if (challenge != null) {
+                        val qrBitmap = remember(challenge.otpauthUrl) {
+                            generateOtpQrBitmap(challenge.otpauthUrl, 400)
+                        }
+                        val groupedSecret = remember(challenge.secret) {
+                            formatBase32Secret(challenge.secret)
+                        }
+                        Button(
+                            onClick = { onOpenAuthenticatorUri(challenge.otpauthUrl) },
+                            enabled = !busy && challenge.otpauthUrl.isNotBlank(),
+                            shape = sp.buttonShape,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("在本机验证器应用中打开")
+                        }
+                        if (qrBitmap != null) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color.White,
+                                    border = BorderStroke(1.dp, sp.outlineVariantColor)
+                                ) {
+                                    Image(
+                                        bitmap = qrBitmap.asImageBitmap(),
+                                        contentDescription = "2FA QR Code",
+                                        modifier = Modifier
+                                            .padding(10.dp)
+                                            .size(152.dp)
+                                    )
+                                }
+                            }
+                        }
                         Surface(
                             color = sp.surfaceContainerColor,
                             shape = sp.cardShape,
@@ -386,10 +438,10 @@ fun MandatoryTwoFactorDialog(
                         ) {
                             Column(
                                 modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = "1. 复制下方密钥并在身份验证器中添加账号",
+                                    text = "或复制密钥手动添加（TOTP）",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Medium,
                                     color = sp.onSurfaceColor
@@ -400,7 +452,7 @@ fun MandatoryTwoFactorDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = challenge.secret,
+                                        text = groupedSecret,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.SemiBold,
@@ -425,8 +477,9 @@ fun MandatoryTwoFactorDialog(
                         OutlinedTextField(
                             value = code,
                             onValueChange = { input -> code = input.filter { it.isDigit() }.take(6) },
-                            label = { Text("2. 输入 6 位动态验证码") },
+                            label = { Text("输入 6 位动态验证码") },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             shape = sp.inputShape,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -437,15 +490,13 @@ fun MandatoryTwoFactorDialog(
                             shape = sp.buttonShape,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(if (busy) "正在生成密钥…" else "应用内直接配置 2FA")
-                        }
-                        OutlinedButton(
-                            onClick = onOpenBrowserSetup,
-                            enabled = !busy,
-                            shape = sp.buttonShape,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("前往安全浏览器配置 2FA")
+                            if (busy) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(6.dp))
+                                Text("正在生成安全密钥…")
+                            } else {
+                                Text("重新获取 2FA 绑定密钥")
+                            }
                         }
                     }
                 }
@@ -474,7 +525,7 @@ fun MandatoryTwoFactorDialog(
                 }
             } else {
                 Button(onClick = onRefreshStatus, enabled = !busy, shape = sp.buttonShape) {
-                    Text("已完成，刷新状态")
+                    Text("刷新状态")
                 }
             }
         },

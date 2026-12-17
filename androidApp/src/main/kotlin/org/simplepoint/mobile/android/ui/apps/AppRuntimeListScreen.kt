@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -76,6 +77,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.simplepoint.mobile.android.i18n.LocalMobileStrings
+import org.simplepoint.mobile.android.ui.common.InfiniteScrollEffect
+import org.simplepoint.mobile.android.ui.common.PaginationListFooter
 import org.simplepoint.mobile.android.theme.LocalSimplePointTheme
 import org.simplepoint.mobile.android.theme.SimplePointCard
 import org.simplepoint.mobile.android.theme.SimplePointEmptyState
@@ -294,12 +297,28 @@ fun AppRuntimeListScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = sp.primaryColor)
             }
 
+            val listState = rememberLazyListState()
+            LaunchedEffect(descriptor?.pageId, runtimeState.keyword) {
+                if (listState.firstVisibleItemIndex > 0) {
+                    listState.scrollToItem(0)
+                }
+            }
+            InfiniteScrollEffect(
+                listState = listState,
+                hasMore = runtimeState.hasMore,
+                isLoading = runtimeState.loading || runtimeState.loadingMore,
+                hasError = !runtimeState.loadMoreError.isNullOrBlank(),
+                prefetchDistance = 4,
+                onLoadMore = onLoadMore
+            )
+
             PullToRefreshBox(
                 isRefreshing = runtimeState.loading,
                 onRefresh = onRefresh,
                 modifier = Modifier.weight(1f)
             ) {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 88.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -519,31 +538,17 @@ fun AppRuntimeListScreen(
                         }
                     }
 
-                    // Pagination Footer ("Load More" when more pages exist on server)
-                    if (runtimeState.records.size < runtimeState.total) {
+                    // Automatic infinite-scroll pagination footer with loading, error retry, and end-of-list summary
+                    if (runtimeState.records.isNotEmpty()) {
                         item(key = "load-more-footer") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                OutlinedButton(
-                                    onClick = onLoadMore,
-                                    enabled = !runtimeState.loadingMore,
-                                    shape = sp.buttonShape
-                                ) {
-                                    if (runtimeState.loadingMore) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp,
-                                            color = sp.primaryColor
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                    }
-                                    Text("${tr.loadMore} (${runtimeState.records.size}/${runtimeState.total})")
-                                }
-                            }
+                            PaginationListFooter(
+                                loadedCount = runtimeState.records.size,
+                                totalCount = runtimeState.total,
+                                hasMore = runtimeState.hasMore,
+                                loadingMore = runtimeState.loadingMore,
+                                errorMessage = runtimeState.loadMoreError,
+                                onLoadMore = onLoadMore
+                            )
                         }
                     }
                 }

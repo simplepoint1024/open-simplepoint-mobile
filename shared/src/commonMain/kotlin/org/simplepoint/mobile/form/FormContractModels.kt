@@ -60,4 +60,7 @@ object PlatformFormComponents {
 
     /** Platform standard international / regional phone input component (`PhoneComponentContributor`). */
     const val FIELD_PHONE_V1: String = "field.phone@1"
+
+    /** Platform invoice management picker & split component (`com.simplepoint.invoice`). */
+    const val FIELD_INVOICE_V1: String = "field.invoice@1"
 }

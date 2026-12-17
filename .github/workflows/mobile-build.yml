@@ -1,0 +1,123 @@
+name: Mobile CI (Android & iOS)
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  android-and-shared:
+    name: Shared KMP, Push Relay & Android APK Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Run KMP shared tests, Android unit tests, Push Relay tests, and assemble APKs
+        run: |
+          ./gradlew \
+            :shared:compileCommonMainKotlinMetadata \
+            :shared:compileIosMainKotlinMetadata \
+            :shared:jvmTest \
+            :shared:testDebugUnitTest \
+            :androidApp:testDebugUnitTest \
+            :androidApp:assembleDebug \
+            :androidApp:assembleRelease \
+            :push-relay:test \
+            :push-relay:installDist \
+            --console=plain
+
+      - name: Upload Android APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: simplepoint-android-apks
+          path: |
+            androidApp/build/outputs/apk/debug/*.apk
+            androidApp/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+  ios-build:
+    name: iOS KMP Framework & SwiftUI App Build
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate iOS build version xcconfig
+        run: ./iosApp/scripts/generate-build-version.sh
+
+      - name: Build KMP SimplePointShared frameworks (Simulator arm64 & Device arm64)
+        run: |
+          ./gradlew \
+            :shared:linkDebugFrameworkIosSimulatorArm64 \
+            :shared:linkReleaseFrameworkIosArm64 \
+            --console=plain
+
+      - name: Generate SimplePointMobile.xcodeproj
+        working-directory: iosApp
+        run: xcodegen generate
+
+      - name: Build iOS SwiftUI App (iOS Simulator Debug)
+        working-directory: iosApp
+        run: |
+          xcodebuild \
+            -project SimplePointMobile.xcodeproj \
+            -scheme SimplePointMobile \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            -derivedDataPath build/derived-sim \
+            ARCHS=arm64 \
+            EXCLUDED_ARCHS=x86_64 \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Build iOS SwiftUI App (Generic iOS Device Release Unsigned)
+        working-directory: iosApp
+        run: |
+          xcodebuild \
+            -project SimplePointMobile.xcodeproj \
+            -scheme SimplePointMobile \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            -derivedDataPath build/derived-device \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package unsigned iOS .app artifact
+        working-directory: iosApp
+        run: |
+          mkdir -p build/artifacts/Payload
+          cp -R build/derived-device/Build/Products/Release-iphoneos/SimplePointMobile.app build/artifacts/Payload/
+          (cd build/artifacts && zip -qry SimplePointMobile-unsigned.ipa Payload)
+
+      - name: Upload iOS build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: simplepoint-ios-unsigned
+          path: iosApp/build/artifacts/SimplePointMobile-unsigned.ipa
+          if-no-files-found: error

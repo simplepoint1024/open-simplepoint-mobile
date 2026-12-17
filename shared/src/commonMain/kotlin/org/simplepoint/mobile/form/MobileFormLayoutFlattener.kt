@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.simplepoint.mobile.core.location.GeoCoordinateMath
 import org.simplepoint.mobile.core.temporal.TemporalFormatter
+import org.simplepoint.mobile.feature.invoice.InvoiceFieldValueCodec
 
 /**
  * Deterministic mobile single-column render items flattened from a PC {@link FormComponentDefinition}
@@ -119,7 +120,8 @@ object MobileFormLayoutFlattener {
             PlatformFormComponents.BATCH_2_EXTENDED +
             setOf(
                 PlatformFormComponents.FIELD_LOCATION_V1,
-                PlatformFormComponents.FIELD_PHONE_V1
+                PlatformFormComponents.FIELD_PHONE_V1,
+                PlatformFormComponents.FIELD_INVOICE_V1
             )
 
     /**
@@ -318,6 +320,9 @@ object MobileFormLayoutFlattener {
             "field.schedule-rule" -> {
                 return ScheduleRuleCodec.formatSummary(raw, locale)
             }
+            "field.invoice" -> {
+                return InvoiceFieldValueCodec.formatSummary(raw, locale)
+            }
             "field.rating" -> {
                 val score = primitiveText?.trim()?.takeIf { it.isNotEmpty() } ?: return "—"
                 val maxStars = component.properties["count"]?.value?.toIntOrNull()?.coerceIn(1, 10) ?: 5
@@ -349,6 +354,9 @@ object MobileFormLayoutFlattener {
                 else -> Unit
             }
             return primitiveText
+        }
+        if (field.type == FormFieldType.JSON && InvoiceFieldValueCodec.looksLikeInvoiceFieldJson(raw)) {
+            return InvoiceFieldValueCodec.formatSummary(raw, locale)
         }
         return raw.toString()
     }

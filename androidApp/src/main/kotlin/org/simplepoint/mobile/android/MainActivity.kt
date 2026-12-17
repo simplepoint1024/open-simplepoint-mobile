@@ -15,6 +15,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.view.WindowManager
 import android.webkit.MimeTypeMap
@@ -84,6 +85,7 @@ import org.simplepoint.mobile.android.ui.security.AppUpdatePromptDialog
 import org.simplepoint.mobile.android.ui.security.BiometricLockOverlay
 import org.simplepoint.mobile.android.ui.security.DeviceBiometricHelper
 import org.simplepoint.mobile.android.ui.security.MandatoryTwoFactorDialog
+import org.simplepoint.mobile.android.ui.security.MobileBrandLaunchScreen
 import org.simplepoint.mobile.android.ui.security.QrLoginConfirmDialog
 import org.simplepoint.mobile.android.ui.shell.MainShellScreen
 import org.simplepoint.mobile.core.auth.AuthSessionState
@@ -109,18 +111,7 @@ import java.util.Locale
 class MainActivity : FragmentActivity() {
 
     private val runtime: SimplePointMobileRuntime by lazy {
-        val secureStore = AndroidSecureTokenStore(applicationContext)
-        SimplePointMobileRuntime(
-            tokenStore = secureStore,
-            serverProfileStore = AndroidServerProfileStore(applicationContext),
-            draftVault = secureStore,
-            platformTag = "android",
-            appVersion = BuildConfig.VERSION_NAME,
-            appBuildNumber = BuildConfig.BUILD_NUMBER,
-            deviceName = formatAndroidDeviceName(),
-            allowInsecureHttp = BuildConfig.DEBUG,
-            systemLocale = Locale.getDefault().toLanguageTag()
-        )
+        SimplePointRuntimeHolder.getOrCreate(applicationContext)
     }
 
     private val locationProvider: SystemAndroidLocationProvider by lazy {
@@ -133,16 +124,24 @@ class MainActivity : FragmentActivity() {
 
     private var onboardingError by mutableStateOf<String?>(null)
     private var showServerManager by mutableStateOf(false)
-    private var isAppLocked by mutableStateOf(false)
     private var lockError by mutableStateOf<String?>(null)
     private var notificationPermissionGranted by mutableStateOf(false)
     private var hasPromptedNotificationPermission by mutableStateOf(false)
-    private var lastBackgroundedEpochMs: Long = 0L
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    /** Prevents spurious app-lock prompts when launching expected in-app system flows. */
+    fun suppressNextBackgroundLock() {
+        runtime.appLock.suppressNextBackgroundLock(SystemClock.elapsedRealtime())
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Arm the cold-launch lock gate synchronously before the first Compose frame renders.
+        runtime.appLock.beginColdLaunch(
+            hasSavedServer = runtime.serverProfiles.state.value.activeDiscovery != null,
+            lockEnabled = runtime.biometricLockEnabled.value
+        )
         AndroidNotificationManager.ensureChannels(applicationContext)
         notificationPermissionGranted = AndroidNotificationManager.isNotificationPermissionGranted(this)
         registerConnectivityObserver()
@@ -152,7 +151,7 @@ class MainActivity : FragmentActivity() {
             val scope = rememberCoroutineScope()
             val serverState by runtime.serverProfiles.state.collectAsStateWithLifecycle()
             val authState by runtime.auth.sessionState.collectAsStateWithLifecycle()
-            val sessionRestoring by runtime.sessionRestoring.collectAsStateWithLifecycle()
+            val appLockState by runtime.appLock.state.collectAsStateWithLifecycle()
             val languagePreference by runtime.languagePreference.collectAsStateWithLifecycle()
             val activeLocale by runtime.activeLocale.collectAsStateWithLifecycle()
             val messageCatalogVersion by runtime.messageCatalog.version.collectAsStateWithLifecycle()
@@ -167,6 +166,7 @@ class MainActivity : FragmentActivity() {
             var pendingPhotoUploadRequest by remember { mutableStateOf<Triple<String, String?, (FormAttachmentItem) -> Unit>?>(null) }
             var pendingCameraFile by remember { mutableStateOf<File?>(null) }
             var pendingAvatarCameraFile by remember { mutableStateOf<File?>(null) }
+            var pendingInvoiceCameraFile by remember { mutableStateOf<File?>(null) }
 
             val cameraPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
@@ -280,6 +280,76 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
+            val invoiceFilePickerLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri: Uri? ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                val discovery = serverState.activeDiscovery ?: return@rememberLauncherForActivityResult
+                val ctx = workspaceState.workspaceContext ?: return@rememberLauncherForActivityResult
+                scope.launch {
+                    val (fileName, mimeType, bytes) = withContext(Dispatchers.IO) {
+                        readUriBytes(uri)
+                    }
+                    if (bytes == null) {
+                        Toast.makeText(this@MainActivity, "无法读取所选发票文件", Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
+                    runtime.invoice.uploadInvoiceFile(
+                        discovery = discovery,
+                        workspace = ctx,
+                        bytes = bytes,
+                        filename = fileName,
+                        contentType = mimeType
+                    ).onSuccess { res ->
+                        val toastMsg = when {
+                            res.duplicateReusable -> "该发票已在票夹中，可直接复用剩余额度"
+                            res.savedInvoices.isNotEmpty() -> "已识别入夹 ${res.savedInvoices.size} 张发票"
+                            else -> "发票上传完成"
+                        }
+                        Toast.makeText(this@MainActivity, toastMsg, Toast.LENGTH_SHORT).show()
+                    }.onFailure { ex ->
+                        Toast.makeText(this@MainActivity, ex.message ?: "发票上传解析失败", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
+            val invoiceCameraLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.TakePicture()
+            ) { captured ->
+                val targetFile = pendingInvoiceCameraFile
+                pendingInvoiceCameraFile = null
+                if (!captured || targetFile == null || !targetFile.exists()) return@rememberLauncherForActivityResult
+                val discovery = serverState.activeDiscovery ?: return@rememberLauncherForActivityResult
+                val ctx = workspaceState.workspaceContext ?: return@rememberLauncherForActivityResult
+                scope.launch {
+                    val bytes = withContext(Dispatchers.IO) {
+                        prepareCapturedPhotoBytes(targetFile, null)
+                    }
+                    targetFile.delete()
+                    if (bytes == null) {
+                        Toast.makeText(this@MainActivity, "发票照片处理失败", Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
+                    val fileName = "invoice_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.jpg"
+                    runtime.invoice.uploadInvoiceFile(
+                        discovery = discovery,
+                        workspace = ctx,
+                        bytes = bytes,
+                        filename = fileName,
+                        contentType = "image/jpeg"
+                    ).onSuccess { res ->
+                        val toastMsg = when {
+                            res.duplicateReusable -> "该发票已在票夹中，可直接复用剩余额度"
+                            res.savedInvoices.isNotEmpty() -> "已识别入夹 ${res.savedInvoices.size} 张发票"
+                            else -> "拍照收票已完成"
+                        }
+                        Toast.makeText(this@MainActivity, toastMsg, Toast.LENGTH_SHORT).show()
+                    }.onFailure { ex ->
+                        Toast.makeText(this@MainActivity, ex.message ?: "拍照识票失败", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
             fun runWithCameraPermission(onGranted: () -> Unit) {
                 if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                     onGranted()
@@ -369,6 +439,8 @@ class MainActivity : FragmentActivity() {
             val isOnline by runtime.isNetworkOnline.collectAsStateWithLifecycle()
             LaunchedEffect(
                 authState,
+                appLockState.locked,
+                appLockState.coldLaunchResolved,
                 serverState.activeServerId,
                 workspaceState.workspaceContext?.tenantId,
                 workspaceState.workspaceContext?.roleId,
@@ -377,7 +449,9 @@ class MainActivity : FragmentActivity() {
             ) {
                 val authenticated = authState is AuthSessionState.Authenticated
                 val ctx = workspaceState.workspaceContext
-                if (!authenticated || ctx == null) return@LaunchedEffect
+                if (!authenticated || ctx == null || !appLockState.coldLaunchResolved || appLockState.locked) {
+                    return@LaunchedEffect
+                }
                 if (!notificationPermissionGranted && !hasPromptedNotificationPermission &&
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                 ) {
@@ -412,9 +486,14 @@ class MainActivity : FragmentActivity() {
             }
 
             LaunchedEffect(Unit) {
-                val restored = runtime.restoreSessionOnLaunch()
-                if (restored && runtime.biometricLockEnabled.value) {
-                    isAppLocked = true
+                // Phase 1: check local Keystore tokens immediately (zero network latency) so the
+                // app-lock shield appears directly without any unlocked interactive window.
+                val restored = runtime.restoreLocalSessionOnLaunch()
+                if (restored) {
+                    // Phase 2: refresh discovery, tokens, and workspace data in the background.
+                    launch {
+                        runtime.hydrateActiveSessionAfterLaunch()
+                    }
                 }
             }
 
@@ -478,7 +557,9 @@ class MainActivity : FragmentActivity() {
                     "${tr.sessionExpiredPrefix}${it.reason}${tr.sessionExpiredSuffix}"
                 }
 
-                if (isAppLocked && isAuthenticated) {
+                if (!appLockState.coldLaunchResolved) {
+                    MobileBrandLaunchScreen()
+                } else if (appLockState.locked && isAuthenticated) {
                     BiometricLockOverlay(
                         errorMessage = lockError,
                         onRequestUnlock = {
@@ -488,36 +569,13 @@ class MainActivity : FragmentActivity() {
                                 title = tr.biometricPromptTitle,
                                 subtitle = tr.biometricPromptSubtitle,
                                 onSuccess = {
-                                    isAppLocked = false
+                                    runtime.appLock.onUnlockSucceeded()
                                     lockError = null
                                 },
                                 onError = { msg -> lockError = msg }
                             )
                         }
                     )
-                } else if (sessionRestoring && authState !is AuthSessionState.Authenticated) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(sp.workspaceColor),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(30.dp),
-                                strokeWidth = 2.5.dp,
-                                color = sp.primaryColor
-                            )
-                            Text(
-                                text = tr.restoringSession,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = sp.onSurfaceVariantColor
-                            )
-                        }
-                    }
                 } else if (!isAuthenticated) {
                     ServerOnboardingScreen(
                         registryState = serverState,
@@ -567,6 +625,7 @@ class MainActivity : FragmentActivity() {
                             if (pending == null) {
                                 onboardingError = tr.selectValidServerError
                             } else {
+                                suppressNextBackgroundLock()
                                 CustomTabsOAuthLauncher.launch(
                                     context = this@MainActivity,
                                     authorizeUrl = pending.authorizeUrl,
@@ -588,11 +647,13 @@ class MainActivity : FragmentActivity() {
                 } else {
                     AuthenticatedMainShellHost(
                         onPickAttachmentFile = { fieldId, onUploaded ->
+                            suppressNextBackgroundLock()
                             pendingFileUploadRequest = fieldId to onUploaded
                             filePickerLauncher.launch(arrayOf("*/*"))
                         },
                         onCaptureAttachmentPhoto = { fieldId, watermarkPolicy, onUploaded ->
                             runWithCameraPermission {
+                                suppressNextBackgroundLock()
                                 val camDir = File(cacheDir, "camera").apply { mkdirs() }
                                 val outFile = File(camDir, "capture_${System.currentTimeMillis()}.jpg")
                                 val uri = FileProvider.getUriForFile(this@MainActivity, "${packageName}.fileprovider", outFile)
@@ -601,9 +662,13 @@ class MainActivity : FragmentActivity() {
                                 cameraCaptureLauncher.launch(uri)
                             }
                         },
-                        onPickAvatarFromGallery = { avatarGalleryLauncher.launch("image/*") },
+                        onPickAvatarFromGallery = {
+                            suppressNextBackgroundLock()
+                            avatarGalleryLauncher.launch("image/*")
+                        },
                         onCaptureAvatarFromCamera = {
                             runWithCameraPermission {
+                                suppressNextBackgroundLock()
                                 val photoDir = File(cacheDir, "captured_photos").apply { mkdirs() }
                                 val target = File(photoDir, "avatar_${System.currentTimeMillis()}.jpg")
                                 pendingAvatarCameraFile = target
@@ -611,11 +676,28 @@ class MainActivity : FragmentActivity() {
                                 avatarCameraLauncher.launch(uri)
                             }
                         },
+                        onImportInvoiceFile = {
+                            suppressNextBackgroundLock()
+                            invoiceFilePickerLauncher.launch(
+                                arrayOf("application/pdf", "application/xml", "text/xml", "image/*", "*/*")
+                            )
+                        },
+                        onCaptureInvoicePhoto = {
+                            runWithCameraPermission {
+                                suppressNextBackgroundLock()
+                                val photoDir = File(cacheDir, "captured_photos").apply { mkdirs() }
+                                val target = File(photoDir, "invoice_${System.currentTimeMillis()}.jpg")
+                                pendingInvoiceCameraFile = target
+                                val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", target)
+                                invoiceCameraLauncher.launch(uri)
+                            }
+                        },
                         onRunWithLocationPermission = ::runWithLocationPermission,
                         onOpenQrScanner = { onScanned -> openQrScanner(onScanned = onScanned) },
                         onConnectScannedServer = ::connectServerFromRawUrl,
                         onRequestNotificationPermission = ::requestNotificationPermissionFromUi,
                         onOpenSystemNotificationSettings = {
+                            suppressNextBackgroundLock()
                             AndroidNotificationManager.openSystemNotificationSettings(this@MainActivity)
                         },
                         onSyncPushDevice = {
@@ -668,6 +750,8 @@ class MainActivity : FragmentActivity() {
         onCaptureAttachmentPhoto: (String, String?, (FormAttachmentItem) -> Unit) -> Unit,
         onPickAvatarFromGallery: () -> Unit,
         onCaptureAvatarFromCamera: () -> Unit,
+        onImportInvoiceFile: () -> Unit,
+        onCaptureInvoicePhoto: () -> Unit,
         onRunWithLocationPermission: (() -> Unit) -> Unit,
         onOpenQrScanner: ((String) -> Unit) -> Unit,
         onConnectScannedServer: (String) -> Unit,
@@ -686,6 +770,7 @@ class MainActivity : FragmentActivity() {
         val analyticsState by runtime.analytics.state.collectAsStateWithLifecycle()
         val attendanceState by runtime.attendance.state.collectAsStateWithLifecycle()
         val contactsState by runtime.contacts.state.collectAsStateWithLifecycle()
+        val invoiceState by runtime.invoice.state.collectAsStateWithLifecycle()
         val userProfileState by runtime.userProfile.state.collectAsStateWithLifecycle()
         val accountSecurityState by runtime.accountSecurity.state.collectAsStateWithLifecycle()
         val globalSearchState by runtime.globalSearch.state.collectAsStateWithLifecycle()
@@ -718,7 +803,7 @@ class MainActivity : FragmentActivity() {
                 onOpenServerManagerInternal = { showServerManager = true },
                 onClearLockAndManagerOnLogout = {
                     showServerManager = false
-                    isAppLocked = false
+                    runtime.appLock.onLoggedOut()
                 },
                 onOpenDownloadedAttachment = ::openDownloadedAttachment,
                 onRunWithLocationPermission = onRunWithLocationPermission
@@ -751,6 +836,7 @@ class MainActivity : FragmentActivity() {
             analyticsState = analyticsState,
             attendanceState = attendanceState,
             contactsState = contactsState,
+            invoiceState = invoiceState,
             userProfileState = userProfileState,
             accountSecurityState = accountSecurityState,
             globalSearchState = globalSearchState,
@@ -870,6 +956,7 @@ class MainActivity : FragmentActivity() {
             onUpsertDetailRow = bindings.onUpsertDetailRow,
             onRemoveDetailRow = bindings.onRemoveDetailRow,
             onSearchReferences = bindings.onSearchReferences,
+            onLoadMoreReferences = bindings.onLoadMoreReferences,
             onSelectReferenceOption = bindings.onSelectReferenceOption,
             onRefreshReferenceMapping = bindings.onRefreshReferenceMapping,
             onConfirmReferenceMapping = bindings.onConfirmReferenceMapping,
@@ -889,6 +976,7 @@ class MainActivity : FragmentActivity() {
             onDismissTopScene = bindings.onDismissTopScene,
             onResetForm = bindings.onResetForm,
             onSelectRelatedTab = bindings.onSelectRelatedTab,
+            onLoadMoreRelatedTab = bindings.onLoadMoreRelatedTab,
             onOpenRelatedRecord = bindings.onOpenRelatedRecord,
             onPreviewCalculation = bindings.onPreviewCalculation,
             onSavePublishedDraft = bindings.onSavePublishedDraft,
@@ -938,8 +1026,29 @@ class MainActivity : FragmentActivity() {
             onRevokeOtherSessions = bindings.onRevokeOtherSessions,
             onLinkExternalIdentity = bindings.onLinkExternalIdentity,
             onUnlinkExternalIdentity = bindings.onUnlinkExternalIdentity,
-            onOpenTwoFactorSetup = bindings.onOpenTwoFactorSetup,
-            onClearAccountSecurityMessages = runtime.accountSecurity::clearTransientMessages
+            onRefreshTwoFactorStatus = bindings.onRefreshTwoFactorStatus,
+            onStartTwoFactorSetup = bindings.onStartTwoFactorSetup,
+            onConfirmTwoFactorSetup = bindings.onConfirmTwoFactorSetup,
+            onDisableTwoFactor = bindings.onDisableTwoFactor,
+            onOpenAuthenticatorUri = bindings.onOpenAuthenticatorUri,
+            onClearAccountSecurityMessages = runtime.accountSecurity::clearTransientMessages,
+            onRefreshInvoiceWallet = bindings.onRefreshInvoiceWallet,
+            onSelectInvoiceScopeAndSearch = bindings.onSelectInvoiceScopeAndSearch,
+            onLoadMoreInvoiceWallet = bindings.onLoadMoreInvoiceWallet,
+            onImportInvoiceFile = onImportInvoiceFile,
+            onCaptureInvoicePhoto = onCaptureInvoicePhoto,
+            onCreateManualInvoice = bindings.onCreateManualInvoice,
+            onVerifyInvoice = bindings.onVerifyInvoice,
+            onOpenInvoiceShares = bindings.onOpenInvoiceShares,
+            onCloseInvoiceShares = runtime.invoice::closeShares,
+            onCreateInvoiceShare = bindings.onCreateInvoiceShare,
+            onRevokeInvoiceShare = bindings.onRevokeInvoiceShare,
+            onOpenInvoiceTrace = bindings.onOpenInvoiceTrace,
+            onCloseInvoiceTrace = runtime.invoice::closeTrace,
+            onClearInvoiceFeedback = runtime.invoice::clearFeedback,
+            onPreviewInvoiceSplit = bindings.onPreviewInvoiceSplit,
+            onClearInvoicePreview = runtime.invoice::clearPreview,
+            onApplyInvoiceSelection = bindings.onApplyInvoiceSelection
         )
 
             // 1. Mobile QR Login Confirmation Dialog
@@ -1024,6 +1133,7 @@ class MainActivity : FragmentActivity() {
                                     needsUnknownSourcePermission = !canInstall
                                 )
                                 if (canInstall) {
+                                    suppressNextBackgroundLock()
                                     AndroidApkUpdater.launchPackageInstaller(this@MainActivity, file)
                                         .onFailure { ex ->
                                             apkDownloadState = ApkDownloadState.Failed(ex.message ?: "无法拉起系统安装器")
@@ -1039,9 +1149,11 @@ class MainActivity : FragmentActivity() {
                         val canInstall = AndroidApkUpdater.canInstallPackages(this@MainActivity)
                         if (!canInstall) {
                             apkDownloadState = ready.copy(needsUnknownSourcePermission = true)
+                            suppressNextBackgroundLock()
                             AndroidApkUpdater.openUnknownSourcesSettings(this@MainActivity)
                         } else {
                             apkDownloadState = ready.copy(needsUnknownSourcePermission = false)
+                            suppressNextBackgroundLock()
                             AndroidApkUpdater.launchPackageInstaller(this@MainActivity, ready.file)
                                 .onFailure { ex ->
                                     apkDownloadState = ApkDownloadState.Failed(ex.message ?: "无法拉起系统安装器")
@@ -1049,10 +1161,12 @@ class MainActivity : FragmentActivity() {
                         }
                     },
                     onOpenInstallPermissionSettings = {
+                        suppressNextBackgroundLock()
                         AndroidApkUpdater.openUnknownSourcesSettings(this@MainActivity)
                     },
                     onOpenInBrowser = {
                         if (resolvedUrl.isNotBlank()) {
+                            suppressNextBackgroundLock()
                             AndroidApkUpdater.openInBrowser(this@MainActivity, resolvedUrl)
                                 .onFailure { ex ->
                                     Toast.makeText(this@MainActivity, ex.message ?: "无法打开浏览器下载", Toast.LENGTH_SHORT).show()
@@ -1082,10 +1196,12 @@ class MainActivity : FragmentActivity() {
                     onConfirmInlineCode = { otpCode ->
                         hostScope.launch {
                             val discovery = serverState.activeDiscovery ?: return@launch
-                            runtime.accountSecurity.confirmTwoFactorSetup(discovery, otpCode)
+                            runtime.accountSecurity.confirmTwoFactorSetup(discovery, otpCode).onSuccess {
+                                runCatching { runtime.loadCurrentUserProfile(includeOrganization = false) }
+                            }
                         }
                     },
-                    onOpenBrowserSetup = bindings.onOpenTwoFactorSetup,
+                    onOpenAuthenticatorUri = bindings.onOpenAuthenticatorUri,
                     onRefreshStatus = {
                         hostScope.launch {
                             val discovery = serverState.activeDiscovery ?: return@launch
@@ -1107,25 +1223,33 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (runtime.biometricLockEnabled.value &&
-            runtime.auth.sessionState.value is AuthSessionState.Authenticated &&
-            lastBackgroundedEpochMs > 0L
-        ) {
-            val timeoutMs = runtime.biometricLockTimeoutMinutes.value * 60_000L
-            val elapsed = System.currentTimeMillis() - lastBackgroundedEpochMs
-            if (elapsed >= timeoutMs) {
-                isAppLocked = true
-            }
-        }
+        runtime.appLock.onReturnedForeground(
+            nowElapsedMs = SystemClock.elapsedRealtime(),
+            isAuthenticated = runtime.auth.sessionState.value is AuthSessionState.Authenticated,
+            lockEnabled = runtime.biometricLockEnabled.value,
+            timeoutMinutes = runtime.biometricLockTimeoutMinutes.value
+        )
     }
 
     override fun onStop() {
         super.onStop()
-        lastBackgroundedEpochMs = System.currentTimeMillis()
+        runtime.appLock.onEnteredBackground(
+            nowElapsedMs = SystemClock.elapsedRealtime(),
+            isAuthenticated = runtime.auth.sessionState.value is AuthSessionState.Authenticated,
+            lockEnabled = runtime.biometricLockEnabled.value,
+            isConfigurationChange = isChangingConfigurations
+        )
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        if (isFinishing && !isChangingConfigurations) {
+            runtime.appLock.onActivityExited(
+                hasSavedServer = runtime.serverProfiles.state.value.activeDiscovery != null,
+                lockEnabled = runtime.biometricLockEnabled.value,
+                isConfigurationChange = false
+            )
+        }
         networkCallback?.let { cb ->
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             runCatching { cm?.unregisterNetworkCallback(cb) }
@@ -1379,6 +1503,7 @@ class MainActivity : FragmentActivity() {
                 setDataAndType(uri, mime)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
+            suppressNextBackgroundLock()
             startActivity(Intent.createChooser(viewIntent, item.name))
         }.onFailure {
             Toast.makeText(this, "已下载，但系统未找到可打开此文件的应用", Toast.LENGTH_SHORT).show()

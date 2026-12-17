@@ -1271,4 +1271,127 @@ class AppFormRuntimeStoreTest {
         assertTrue(!definitionsFetched)
         assertEquals(null, store.state.value.submissionSheet)
     }
+
+    @Test
+    fun mobilePaginationUsesCompactPageSizeAppendsSafelyAndRecoversFromLoadMoreErrors() = runTest {
+        val tokenStore = InMemorySecureTokenStore()
+        val discovery = sampleDiscovery()
+        tokenStore.write(
+            AuthSessionTokens(
+                serverId = discovery.serverId,
+                accessToken = "AT_OK",
+                refreshToken = "RT_OK",
+                idToken = null,
+                expiresAtEpochMs = fixedClock.now().toEpochMilliseconds() + 3_600_000L
+            )
+        )
+        val requestedRecordSizes = mutableListOf<Int>()
+        val requestedRecordPages = mutableListOf<Int>()
+        var failSecondPageOnce = true
+        val jsonHeaders = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+
+        fun makeRecordsJson(start: Int, count: Int): String =
+            (start until start + count).joinToString(",") { i ->
+                """{"id":"rec-$i","version":1,"state":"SUBMITTED","values":{"title":"单据-$i"}}"""
+            }
+
+        fun makeRefOptionsJson(start: Int, count: Int): String =
+            (start until start + count).joinToString(",") { i ->
+                """{"id":"opt-$i","version":1,"label":"供应商-$i"}"""
+            }
+
+        val mockHttp = HttpClient(MockEngine { req ->
+            when (req.url.encodedPath) {
+                "/common/tenants/authorization-context-id" ->
+                    respond("\"ctx-1\"", HttpStatusCode.OK, jsonHeaders)
+                "/app/runtime/applications/app-fin/pages/page-exp" ->
+                    respond(
+                        """{
+                            "applicationId":"app-fin","pageId":"page-exp","pageName":"费用报销",
+                            "formId":"form-exp","formName":"费用报销","formVersion":1,
+                            "capabilities":{"canCreate":true,"canEdit":true,"canDelete":false,"canStartProcess":false},
+                            "document":{
+                                "contractVersion":"1",
+                                "fields":[
+                                    {"fieldId":"title","label":"标题","type":"STRING"},
+                                    {"fieldId":"supplierId","label":"供应商","type":"UUID","reference":{"relationId":"rel-sup"}}
+                                ],
+                                "scenes":[],"rules":[],"details":[],"constraints":[]
+                            }
+                        }""",
+                        HttpStatusCode.OK, jsonHeaders
+                    )
+                "/app/runtime/applications/app-fin/pages/page-exp/records/query" -> {
+                    val body = kotlinx.serialization.json.Json.parseToJsonElement(
+                        req.body.toByteArray().decodeToString()
+                    ) as kotlinx.serialization.json.JsonObject
+                    val page = (body["page"] as JsonPrimitive).content.toInt()
+                    val size = (body["size"] as JsonPrimitive).content.toInt()
+                    requestedRecordPages += page
+                    requestedRecordSizes += size
+                    when (page) {
+                        0 -> respond("""{"page":0,"size":$size,"total":45,"records":[${makeRecordsJson(0, 20)}]}""", HttpStatusCode.OK, jsonHeaders)
+                        1 -> if (failSecondPageOnce) {
+                            failSecondPageOnce = false
+                            respond("""{"code":"TEMPORARY","message":"网络抖动"}""", HttpStatusCode.InternalServerError, jsonHeaders)
+                        } else {
+                            respond("""{"page":1,"size":$size,"total":45,"records":[${makeRecordsJson(19, 21)}]}""", HttpStatusCode.OK, jsonHeaders)
+                        }
+                        else -> respond("""{"page":2,"size":$size,"total":45,"records":[${makeRecordsJson(40, 5)}]}""", HttpStatusCode.OK, jsonHeaders)
+                    }
+                }
+                "/app/runtime/applications/app-fin/pages/page-exp/references/rel-sup" -> {
+                    val page = req.url.parameters["page"]?.toInt() ?: 0
+                    val size = req.url.parameters["size"]?.toInt() ?: 20
+                    assertEquals(20, size)
+                    if (page == 0) {
+                        respond("""{"page":0,"size":20,"total":25,"records":[${makeRefOptionsJson(0, 20)}]}""", HttpStatusCode.OK, jsonHeaders)
+                    } else {
+                        respond("""{"page":1,"size":20,"total":25,"records":[${makeRefOptionsJson(20, 5)}]}""", HttpStatusCode.OK, jsonHeaders)
+                    }
+                }
+                else -> respond("{}", HttpStatusCode.OK, jsonHeaders)
+            }
+        })
+
+        val auth = OAuth2PkceCoordinator(mockHttp, tokenStore, fixedClock)
+        val api = SimplePointHttpClient(mockHttp, auth)
+        val store = AppFormRuntimeStore(api, EncryptedDraftStore(clock = fixedClock))
+        val ctx = TenantWorkspaceContext("sp-1", "u-1", WorkspaceScopeType.TENANT, "t-1", "r-1")
+
+        // Page 0 loads 20 items (not PC's 50)
+        store.openPage(discovery, ctx, "app-fin", "page-exp")
+        assertEquals(listOf(20), requestedRecordSizes)
+        assertEquals(20, store.state.value.records.size)
+        assertEquals(45L, store.state.value.total)
+        assertTrue(store.state.value.hasMore)
+
+        // Page 1 transient failure keeps already-loaded 20 records intact and populates loadMoreError
+        store.loadMoreRecords(discovery, ctx)
+        assertEquals(20, store.state.value.records.size)
+        assertNotNull(store.state.value.loadMoreError)
+        assertNull(store.state.value.errorMessage)
+
+        // Retry page 1 succeeds, deduplicates overlap (rec-19), clears loadMoreError -> 40 unique records
+        store.loadMoreRecords(discovery, ctx)
+        assertEquals(40, store.state.value.records.size)
+        assertNull(store.state.value.loadMoreError)
+        assertTrue(store.state.value.hasMore)
+
+        // Page 2 finishes all 45 records -> hasMore == false; extra loadMore is a no-op
+        store.loadMoreRecords(discovery, ctx)
+        assertEquals(45, store.state.value.records.size)
+        assertTrue(!store.state.value.hasMore)
+        val callsBeforeExtra = requestedRecordPages.size
+        store.loadMoreRecords(discovery, ctx)
+        assertEquals(callsBeforeExtra, requestedRecordPages.size)
+
+        // Reference picker paginates cleanly with size=20
+        store.searchReferences(discovery, ctx, "rel-sup", "supplierId")
+        assertEquals(20, store.state.value.referencePicker?.options?.size)
+        assertTrue(store.state.value.referencePicker?.hasMore == true)
+        store.loadMoreReferences(discovery, ctx)
+        assertEquals(25, store.state.value.referencePicker?.options?.size)
+        assertTrue(store.state.value.referencePicker?.hasMore == false)
+    }
 }

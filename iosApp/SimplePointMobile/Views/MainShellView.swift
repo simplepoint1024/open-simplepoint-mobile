@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct MainShellView: View {
     @Environment(\.spTheme) private var theme
@@ -6,6 +9,7 @@ struct MainShellView: View {
     @State private var showTenantSheet: Bool = false
     @State private var showAnalyticsSheet: Bool = false
     @State private var showAttendanceSheet: Bool = false
+    @State private var showInvoiceWalletSheet: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -90,6 +94,11 @@ struct MainShellView: View {
         .fullScreenCover(isPresented: $showAttendanceSheet) {
             AttendanceView(controller: controller) {
                 showAttendanceSheet = false
+            }
+        }
+        .fullScreenCover(isPresented: $showInvoiceWalletSheet) {
+            InvoiceWalletView(controller: controller) {
+                showInvoiceWalletSheet = false
             }
         }
         .fullScreenCover(isPresented: Binding(
@@ -207,8 +216,15 @@ struct MainShellView: View {
                     showAttendanceSheet = true
                     Task { await controller.refreshAttendance() }
                 },
+                onOpenInvoiceWallet: {
+                    showInvoiceWalletSheet = true
+                    Task { await controller.refreshInvoiceWallet() }
+                },
                 onOpenRoute: { path in
-                    if path?.contains("workflow") == true && controller.visibleTabs.contains(.workflow) {
+                    if path?.contains("invoice") == true && controller.hasInvoiceAccess {
+                        showInvoiceWalletSheet = true
+                        Task { await controller.refreshInvoiceWallet() }
+                    } else if path?.contains("workflow") == true && controller.visibleTabs.contains(.workflow) {
                         controller.activeTab = .workflow
                     }
                 }
@@ -246,36 +262,47 @@ private struct IosMandatoryTwoFactorView: View {
                     }
                     .buttonStyle(.borderedProminent)
                 } else {
-                    Text("系统已开启“强制用户开启 2FA”安全策略。请立即绑定身份验证器以继续使用。")
+                    Text("系统已开启“强制用户开启 2FA”安全策略。请立即在应用内绑定身份验证器以继续使用。")
                         .font(.subheadline)
                         .foregroundStyle(theme.palette.onSurfaceVariant)
                     if let secret = controller.twoFactorSetupSecret, !secret.isEmpty {
+                        if let otpauth = controller.twoFactorSetupOtpauthUrl, let url = URL(string: otpauth) {
+                            Button {
+                                controller.openExternalUrlWithLockSuppression(url)
+                            } label: {
+                                Label("在本机验证器应用中打开", systemImage: "arrow.up.right.square")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            TwoFactorQrCodeImageView(content: otpauth)
+                                .frame(maxWidth: .infinity)
+                        }
                         SimplePointCard {
                             Text("1. 复制密钥并在身份验证器中添加账号")
                                 .font(.caption)
                                 .foregroundStyle(theme.palette.onSurfaceVariant)
-                            Text(secret)
+                            Text(TwoFactorSettingsView.formatSecret(secret))
                                 .font(.system(.body, design: .monospaced).weight(.semibold))
                                 .textSelection(.enabled)
                         }
                         TextField("2. 输入 6 位动态验证码", text: $code)
                             .textFieldStyle(.roundedBorder)
                             .keyboardType(.numberPad)
+                            .onChange(of: code) { _, next in
+                                code = String(next.filter(\.isNumber).prefix(6))
+                            }
                         Button("确认并开启") {
                             Task { await controller.confirmInlineTwoFactorSetup(code: code) }
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(controller.twoFactorSetupBusy || code.count != 6)
                     } else {
-                        Button("应用内直接配置 2FA") {
+                        Button(controller.twoFactorSetupBusy ? "正在生成密钥…" : "获取 2FA 绑定密钥") {
                             Task { await controller.startInlineTwoFactorSetup() }
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(controller.twoFactorSetupBusy)
-                        if let url = controller.twoFactorSetupUrl() {
-                            Link("前往安全浏览器配置 2FA", destination: url)
-                        }
-                        Button("已完成配置，刷新状态") {
+                        Button("刷新状态") {
                             Task { await controller.refreshTwoFactorEnforcement() }
                         }
                     }
@@ -293,6 +320,11 @@ private struct IosMandatoryTwoFactorView: View {
             .padding(20)
             .navigationTitle("安全验证要求")
             .navigationBarTitleDisplayMode(.inline)
+            .task {
+                if controller.twoFactorSetupSecret == nil && !controller.twoFactorSetupBusy && !controller.twoFactorConfirmedRequiresRelogin {
+                    await controller.startInlineTwoFactorSetup()
+                }
+            }
         }
     }
 }

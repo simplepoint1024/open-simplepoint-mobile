@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Add
@@ -118,6 +120,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import org.simplepoint.mobile.android.i18n.LocalMobileStrings
+import org.simplepoint.mobile.android.ui.common.InfiniteScrollEffect
+import org.simplepoint.mobile.android.ui.common.PaginationListFooter
+import org.simplepoint.mobile.android.ui.invoice.InvoicePickerSheet
 import org.simplepoint.mobile.android.theme.LocalSimplePointTheme
 import org.simplepoint.mobile.android.theme.SimplePointCard
 import org.simplepoint.mobile.android.theme.SimplePointErrorBanner
@@ -132,6 +137,14 @@ import org.simplepoint.mobile.feature.app.DrillThroughFrame
 import org.simplepoint.mobile.feature.app.IdentitySearchUiState
 import org.simplepoint.mobile.feature.app.PendingReferenceMappingUiState
 import org.simplepoint.mobile.feature.app.ReferenceSearchUiState
+import org.simplepoint.mobile.feature.invoice.BudgetBasis
+import org.simplepoint.mobile.feature.invoice.InvoiceAllocationPreviewItem
+import org.simplepoint.mobile.feature.invoice.InvoiceCategory
+import org.simplepoint.mobile.feature.invoice.InvoiceComponentConfig
+import org.simplepoint.mobile.feature.invoice.InvoiceFieldSelectionPayload
+import org.simplepoint.mobile.feature.invoice.InvoiceFieldValueCodec
+import org.simplepoint.mobile.feature.invoice.InvoiceUiState
+import org.simplepoint.mobile.feature.invoice.InvoiceWalletScope
 import org.simplepoint.mobile.form.ApplicationFormRecordView
 import org.simplepoint.mobile.form.ApplicationFormRuntimeDetailDefinition
 import org.simplepoint.mobile.form.ApplicationFormRuntimeDocument
@@ -283,11 +296,24 @@ private data class SchedulePickerRequest(
  * - Secondary DIALOG / DRAWER scenes (`action.open-dialog` / `action.open-drawer` / `action.apply` / `action.close`)
  * - System audit metadata & inverse/collection related records with recursive record jumps
  */
+private data class InvoicePickerRequest(
+    val title: String,
+    val fieldId: String,
+    val component: FormComponentDefinition?,
+    val config: InvoiceComponentConfig,
+    val initialPayload: InvoiceFieldSelectionPayload?,
+    val detailId: String? = null,
+    val detailRowIndex: Int? = null
+)
+
 private data class FormEnhancementCallbacks(
     val onRequestSignature: ((fieldId: String, onUploaded: (FormAttachmentItem) -> Unit) -> Unit)? = null,
     val onScanFieldBarcode: (((String) -> Unit) -> Unit)? = null,
     val onPreviewImage: ((title: String, rawImageUrl: String, onDownloadOpen: () -> Unit) -> Unit)? = null,
-    val onOpenColleagueById: ((String) -> Unit)? = null
+    val onOpenColleagueById: ((String) -> Unit)? = null,
+    val onOpenInvoicePicker: ((InvoicePickerRequest) -> Unit)? = null,
+    val onClearInvoiceField: ((fieldId: String, component: FormComponentDefinition?, detailId: String?, detailRowIndex: Int?) -> Unit)? = null,
+    val hasInvoiceCapability: Boolean = true
 )
 
 private val LocalFormEnhancementCallbacks = staticCompositionLocalOf { FormEnhancementCallbacks() }
@@ -311,6 +337,7 @@ fun AppRuntimeFormScreen(
     onUpsertDetailRow: (detailId: String, rowIndex: Int?, row: Map<String, JsonElement?>) -> Unit,
     onRemoveDetailRow: (detailId: String, rowIndex: Int) -> Unit,
     onOpenReferenceSearch: (relationId: String, fieldId: String, keyword: String, detailId: String?, detailRowIndex: Int?) -> Unit,
+    onLoadMoreReferences: () -> Unit = {},
     onSelectReferenceOption: (relationId: String, fieldId: String, option: FormReferenceOption?, detailId: String?, detailRowIndex: Int?) -> Unit,
     onRefreshReferenceMapping: (relationId: String, fieldId: String, targetId: String?, targetLabel: String?, detailId: String?, detailRowIndex: Int?) -> Unit = { _, _, _, _, _, _ -> },
     onConfirmReferenceMapping: (PendingReferenceMappingUiState, Set<String>) -> Unit = { _, _ -> },
@@ -343,9 +370,19 @@ fun AppRuntimeFormScreen(
     onDismissTopScene: () -> Unit = {},
     onResetForm: () -> Unit = {},
     onSelectRelatedTab: (String) -> Unit = {},
+    onLoadMoreRelatedTab: (String) -> Unit = {},
     onOpenRelatedRecord: (ApplicationFormRuntimeView, ApplicationFormRecordView) -> Unit = { _, _ -> },
     onOpenWorkflowProgress: ((String) -> Unit)? = null,
     onRetrySubmission: ((String) -> Unit)? = null,
+    hasInvoiceAccess: Boolean = false,
+    invoiceState: InvoiceUiState = InvoiceUiState(),
+    onLoadInvoiceWallet: (InvoiceWalletScope, String) -> Unit = { _, _ -> },
+    onLoadMoreInvoiceWallet: () -> Unit = {},
+    onImportInvoiceFile: () -> Unit = {},
+    onCaptureInvoicePhoto: () -> Unit = {},
+    onPreviewInvoiceSplit: (List<InvoiceAllocationPreviewItem>, BudgetBasis?, String?) -> Unit = { _, _, _ -> },
+    onClearInvoicePreview: () -> Unit = {},
+    onApplyInvoiceSelection: (fieldId: String, payload: InvoiceFieldSelectionPayload?, component: FormComponentDefinition?, detailId: String?, detailRowIndex: Int?) -> Unit = { _, _, _, _, _ -> },
     onPreviewCalculation: () -> Unit,
     onSaveDraft: () -> Unit,
     onSubmit: () -> Unit
@@ -363,13 +400,17 @@ fun AppRuntimeFormScreen(
     var activeSchedulePicker by remember { mutableStateOf<SchedulePickerRequest?>(null) }
     var activeSignatureRequest by remember { mutableStateOf<Pair<String, (FormAttachmentItem) -> Unit>?>(null) }
     var activeImagePreview by remember { mutableStateOf<Triple<String, String, () -> Unit>?>(null) }
+    var activeInvoicePicker by remember { mutableStateOf<InvoicePickerRequest?>(null) }
 
-    val enhancementCallbacks = remember(onScanFieldBarcode, onOpenColleagueById) {
+    val enhancementCallbacks = remember(onScanFieldBarcode, onOpenColleagueById, hasInvoiceAccess, onApplyInvoiceSelection) {
         FormEnhancementCallbacks(
             onRequestSignature = { fId, cb -> activeSignatureRequest = fId to cb },
             onScanFieldBarcode = onScanFieldBarcode,
             onPreviewImage = { title, url, dl -> activeImagePreview = Triple(title, url, dl) },
-            onOpenColleagueById = onOpenColleagueById
+            onOpenColleagueById = onOpenColleagueById,
+            onOpenInvoicePicker = { req -> activeInvoicePicker = req },
+            onClearInvoiceField = { fId, comp, dId, rIdx -> onApplyInvoiceSelection(fId, null, comp, dId, rIdx) },
+            hasInvoiceCapability = hasInvoiceAccess
         )
     }
 
@@ -665,6 +706,7 @@ fun AppRuntimeFormScreen(
                         RelatedRecordsSection(
                             tabs = editor.relatedTabs,
                             onSelectTab = onSelectRelatedTab,
+                            onLoadMoreTab = onLoadMoreRelatedTab,
                             onOpenRelatedRecord = onOpenRelatedRecord
                         )
                     }
@@ -1000,6 +1042,35 @@ fun AppRuntimeFormScreen(
                                     )
                                 }
                             }
+                            df.type == FormFieldType.JSON &&
+                                (df.fieldId.contains("invoice", ignoreCase = true) ||
+                                    InvoiceFieldValueCodec.looksLikeInvoiceFieldJson(currentEl)) -> {
+                                val parsedInv = InvoiceFieldValueCodec.parse(currentEl)
+                                val summaryText = parsedInv?.let { InvoiceFieldValueCodec.formatPayloadSummary(it, tr.locale) }.orEmpty()
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(dfLabel, style = MaterialTheme.typography.labelMedium, color = sp.onSurfaceVariantColor)
+                                    FormPickerTriggerBox(
+                                        valueText = summaryText,
+                                        placeholder = tr.invoicePickerPlaceholder,
+                                        leadingIcon = Icons.AutoMirrored.Outlined.ReceiptLong,
+                                        enabled = !locked && hasInvoiceAccess,
+                                        onClick = {
+                                            activeInvoicePicker = InvoicePickerRequest(
+                                                title = df.localizedLabel(tr.locale),
+                                                fieldId = df.fieldId,
+                                                component = null,
+                                                config = InvoiceComponentConfig(),
+                                                initialPayload = parsedInv,
+                                                detailId = detailDef.detailId,
+                                                detailRowIndex = rowIndex
+                                            )
+                                        },
+                                        onClear = if (!locked && parsedInv != null) {
+                                            { onApplyInvoiceSelection(df.fieldId, null, null, detailDef.detailId, rowIndex) }
+                                        } else null
+                                    )
+                                }
+                            }
                             else -> {
                                 val numeric = df.type == FormFieldType.INT32 ||
                                     df.type == FormFieldType.INT64 ||
@@ -1102,25 +1173,36 @@ fun AppRuntimeFormScreen(
                 referencePicker.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
                     SimplePointErrorBanner(message = err)
                 }
-                Column(
+                val refListState = rememberLazyListState()
+                InfiniteScrollEffect(
+                    listState = refListState,
+                    hasMore = referencePicker.hasMore,
+                    isLoading = referencePicker.loading || referencePicker.loadingMore,
+                    hasError = !referencePicker.loadMoreError.isNullOrBlank(),
+                    prefetchDistance = 4,
+                    onLoadMore = onLoadMoreReferences
+                )
+                LazyColumn(
+                    state = refListState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .heightIn(max = 360.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (!referencePicker.loading && referencePicker.options.isEmpty() && referencePicker.errorMessage.isNullOrBlank()) {
-                        Text(
-                            text = tr.pickerNoResults,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = sp.onSurfaceVariantColor,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 24.dp)
-                        )
+                        item(key = "ref-empty") {
+                            Text(
+                                text = tr.pickerNoResults,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = sp.onSurfaceVariantColor,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 24.dp)
+                            )
+                        }
                     }
-                    referencePicker.options.take(40).forEach { opt ->
+                    items(referencePicker.options, key = { it.id }) { opt ->
                         Surface(
                             onClick = {
                                 onSelectReferenceOption(
@@ -1156,6 +1238,18 @@ fun AppRuntimeFormScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
+                        }
+                    }
+                    if (referencePicker.options.isNotEmpty()) {
+                        item(key = "ref-load-more") {
+                            PaginationListFooter(
+                                loadedCount = referencePicker.options.size,
+                                totalCount = referencePicker.total,
+                                hasMore = referencePicker.hasMore,
+                                loadingMore = referencePicker.loadingMore,
+                                errorMessage = referencePicker.loadMoreError,
+                                onLoadMore = onLoadMoreReferences
+                            )
                         }
                     }
                 }
@@ -1242,6 +1336,27 @@ fun AppRuntimeFormScreen(
             onDismiss = { activeImagePreview = null }
         )
     }
+
+    // Embedded `field.invoice@1` Wallet Picker & Split Preview Sheet
+    activeInvoicePicker?.let { req ->
+        InvoicePickerSheet(
+            title = req.title,
+            invoiceState = invoiceState,
+            config = req.config,
+            initialPayload = req.initialPayload,
+            onLoadWallet = onLoadInvoiceWallet,
+            onLoadMoreWallet = onLoadMoreInvoiceWallet,
+            onImportInvoiceFile = onImportInvoiceFile,
+            onCaptureInvoicePhoto = onCaptureInvoicePhoto,
+            onPreviewSplit = onPreviewInvoiceSplit,
+            onClearPreview = onClearInvoicePreview,
+            onConfirm = { payload ->
+                activeInvoicePicker = null
+                onApplyInvoiceSelection(req.fieldId, payload, req.component, req.detailId, req.detailRowIndex)
+            },
+            onDismiss = { activeInvoicePicker = null }
+        )
+    }
     }
 }
 
@@ -1260,6 +1375,7 @@ fun DrillThroughRecordScreen(
     onOpenReferenceDetail: (relationId: String, recordId: String) -> Unit,
     onDownloadOpenAttachment: (FormAttachmentItem) -> Unit,
     onSelectRelatedTab: (String) -> Unit,
+    onLoadMoreRelatedTab: (String) -> Unit = {},
     onOpenRelatedRecord: (ApplicationFormRuntimeView, ApplicationFormRecordView) -> Unit
 ) {
     val sp = LocalSimplePointTheme.current
@@ -1367,6 +1483,7 @@ fun DrillThroughRecordScreen(
                     RelatedRecordsSection(
                         tabs = frame.relatedTabs,
                         onSelectTab = onSelectRelatedTab,
+                        onLoadMoreTab = onLoadMoreRelatedTab,
                         onOpenRelatedRecord = onOpenRelatedRecord
                     )
                 }
@@ -2589,6 +2706,84 @@ private fun RenderSectionItem(
                                 { onUpdateField(field.fieldId, null, null) }
                             } else null
                         )
+                    }
+
+                    comp.componentType == "field.invoice" -> {
+                        val enh = LocalFormEnhancementCallbacks.current
+                        val parsedInvoice = remember(rawEl) { InvoiceFieldValueCodec.parse(rawEl) }
+                        val invConfig = remember(comp) { InvoiceFieldValueCodec.extractConfig(comp) }
+                        val summaryText = parsedInvoice?.let {
+                            InvoiceFieldValueCodec.formatPayloadSummary(it, tr.locale)
+                        }.orEmpty()
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FormPickerTriggerBox(
+                                valueText = summaryText,
+                                placeholder = tr.invoicePickerPlaceholder,
+                                leadingIcon = Icons.AutoMirrored.Outlined.ReceiptLong,
+                                enabled = policy.writable && enh.hasInvoiceCapability,
+                                isError = fieldIssue != null,
+                                onClick = {
+                                    enh.onOpenInvoicePicker?.invoke(
+                                        InvoicePickerRequest(
+                                            title = localizedFieldLabel,
+                                            fieldId = field.fieldId,
+                                            component = comp,
+                                            config = invConfig,
+                                            initialPayload = parsedInvoice
+                                        )
+                                    )
+                                },
+                                onClear = if (policy.writable && parsedInvoice != null && parsedInvoice.allocations.isNotEmpty()) {
+                                    { enh.onClearInvoiceField?.invoke(field.fieldId, comp, null, null) }
+                                } else null
+                            )
+                            if (parsedInvoice != null && parsedInvoice.allocations.isNotEmpty()) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = sp.surfaceContainerColor,
+                                    border = BorderStroke(1.dp, sp.outlineVariantColor)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        parsedInvoice.allocations.forEach { alloc ->
+                                            val cat = InvoiceCategory.fromRaw(alloc.snapshot?.invoiceCategory).displayLabel(tr.locale)
+                                            val seller = alloc.snapshot?.sellerName?.takeIf { it.isNotBlank() }
+                                                ?: alloc.snapshot?.invoiceNo
+                                                ?: alloc.invoiceId
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "$cat · $seller",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = sp.onSurfaceColor,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Text(
+                                                    text = "¥${alloc.allocatedGross}",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = sp.primaryColor
+                                                )
+                                            }
+                                        }
+                                        HorizontalDivider(color = sp.outlineVariantColor, thickness = 0.5.dp)
+                                        Text(
+                                            text = "含税 ¥${parsedInvoice.totals.grossTotal} · 计入费用 ¥${parsedInvoice.totals.expenseBookTotal} · 可抵扣税 ¥${parsedInvoice.totals.deductibleTaxTotal}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = sp.onSurfaceVariantColor
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     comp.componentType == "field.json" -> {

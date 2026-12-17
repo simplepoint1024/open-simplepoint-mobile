@@ -630,6 +630,36 @@ interface MobileStrings {
     val accountSecurityChangePasswordAction: String
     val accountSecurityChangePasswordHint: String
 
+    // Invoice Management & field.invoice@1
+    val invoiceEntryTitle: String
+    val invoiceEntrySubtitle: String
+    val invoiceWalletTitle: String
+    val invoiceTabMine: String
+    val invoiceTabShared: String
+    val invoiceTabPool: String
+    val invoiceSearchPlaceholder: String
+    val invoiceSummaryAvailableCount: String
+    val invoiceSummaryAvailableGross: String
+    val invoiceSummarySharedWithMe: String
+    val invoiceActionUploadOrPhoto: String
+    val invoiceActionImportFile: String
+    val invoiceActionTakePhoto: String
+    val invoiceActionManualEntry: String
+    val invoiceActionVerify: String
+    val invoiceActionShare: String
+    val invoiceActionTrace: String
+    val invoiceEmptyTitle: String
+    val invoiceEmptySubtitle: String
+    val invoicePickerTitle: String
+    val invoicePickerPlaceholder: String
+    val invoicePickerSelectAction: String
+    val invoiceSplitFull: String
+    val invoiceSplitByLine: String
+    val invoiceSplitByAmount: String
+    val invoiceShareSheetTitle: String
+    val invoiceTraceSheetTitle: String
+    val invoiceManualSheetTitle: String
+
     fun tenantTypeLabel(rawType: String?): String = when (rawType?.trim()?.uppercase()) {
         "SYSTEM" -> tenantTypeSystem
         "PLATFORM" -> tenantTypePlatform
@@ -751,7 +781,7 @@ interface MobileStrings {
         val ZH_CN: MobileStrings = object : MobileStrings {
             override val locale: String = "zh-CN"
             override val appBrandTagline: String = "企业级自托管移动工作台"
-            override val restoringSession: String = "正在恢复登录状态..."
+            override val restoringSession: String = "正在进入工作空间"
             override val back: String = "返回"
             override val refresh: String = "刷新"
             override val cancel: String = "取消"
@@ -1335,16 +1365,44 @@ interface MobileStrings {
             override val accountSecurityUnlinkedSuccess: String = "已解除第三方账号绑定"
             override val accountSecurityLastLoginPrefix: String = "最近登录："
             override val accountSecurityTwoFactorSection: String = "密码与两步认证"
-            override val accountSecurityTwoFactorHint: String = "通过系统安全浏览器配置或管理 TOTP 验证器与恢复码"
+            override val accountSecurityTwoFactorHint: String = "在应用内绑定和管理 TOTP 动态验证码，保障账号登录安全"
             override val accountSecurityManage2faAction: String = "管理 2FA"
             override val accountSecurityChangePasswordAction: String = "修改密码"
             override val accountSecurityChangePasswordHint: String = "前往个人主页更新当前账号登录密码"
+            override val invoiceEntryTitle: String = "我的票夹"
+            override val invoiceEntrySubtitle: String = "数电 PDF/XML/OFD 导入 · 拍照收票 · 同事共享与拆票报销"
+            override val invoiceWalletTitle: String = "我的票夹"
+            override val invoiceTabMine: String = "我的票夹"
+            override val invoiceTabShared: String = "同事共享"
+            override val invoiceTabPool: String = "企业池"
+            override val invoiceSearchPlaceholder: String = "搜索票号、销方名称或备注"
+            override val invoiceSummaryAvailableCount: String = "可用票数"
+            override val invoiceSummaryAvailableGross: String = "剩余可报销总额"
+            override val invoiceSummarySharedWithMe: String = "他人共享"
+            override val invoiceActionUploadOrPhoto: String = "导入文件/拍照"
+            override val invoiceActionImportFile: String = "导入电子发票 (PDF/XML/OFD/图)"
+            override val invoiceActionTakePhoto: String = "拍照收票"
+            override val invoiceActionManualEntry: String = "手工录票"
+            override val invoiceActionVerify: String = "验真"
+            override val invoiceActionShare: String = "分享给同事"
+            override val invoiceActionTrace: String = "整票去向溯源"
+            override val invoiceEmptyTitle: String = "暂无可用发票"
+            override val invoiceEmptySubtitle: String = "点击上方“导入文件/拍照”或“手工录票”快速收票入夹"
+            override val invoicePickerTitle: String = "从票夹选票与拆票"
+            override val invoicePickerPlaceholder: String = "点击从票夹选择发票或现场上传"
+            override val invoicePickerSelectAction: String = "选票 / 拆票"
+            override val invoiceSplitFull: String = "整票报销"
+            override val invoiceSplitByLine: String = "按明细行勾选"
+            override val invoiceSplitByAmount: String = "仅报销部分金额"
+            override val invoiceShareSheetTitle: String = "分享发票给同事 / 部门"
+            override val invoiceTraceSheetTitle: String = "整票去向与账目溯源"
+            override val invoiceManualSheetTitle: String = "手工录入发票"
         }
 
         val EN_US: MobileStrings = object : MobileStrings {
             override val locale: String = "en-US"
             override val appBrandTagline: String = "Enterprise Self-Hosted Mobile Workspace"
-            override val restoringSession: String = "Restoring your session..."
+            override val restoringSession: String = "Opening your workspace"
             override val back: String = "Back"
             override val refresh: String = "Refresh"
             override val cancel: String = "Cancel"
@@ -1928,16 +1986,44 @@ interface MobileStrings {
             override val accountSecurityUnlinkedSuccess: String = "External account unlinked"
             override val accountSecurityLastLoginPrefix: String = "Last sign-in: "
             override val accountSecurityTwoFactorSection: String = "Password & Two-Factor Auth"
-            override val accountSecurityTwoFactorHint: String = "Configure TOTP authenticator and recovery codes in your secure browser"
+            override val accountSecurityTwoFactorHint: String = "Set up and manage your TOTP authenticator directly in the app"
             override val accountSecurityManage2faAction: String = "Manage 2FA"
             override val accountSecurityChangePasswordAction: String = "Change Password"
             override val accountSecurityChangePasswordHint: String = "Open My Profile to update your account password"
+            override val invoiceEntryTitle: String = "My Invoice Wallet"
+            override val invoiceEntrySubtitle: String = "Import PDF/XML/OFD · Camera Scan · Share & Split Claims"
+            override val invoiceWalletTitle: String = "Invoice Wallet"
+            override val invoiceTabMine: String = "My Wallet"
+            override val invoiceTabShared: String = "Shared"
+            override val invoiceTabPool: String = "Company Pool"
+            override val invoiceSearchPlaceholder: String = "Search invoice no., seller, or notes"
+            override val invoiceSummaryAvailableCount: String = "Available"
+            override val invoiceSummaryAvailableGross: String = "Remaining Total"
+            override val invoiceSummarySharedWithMe: String = "Shared With Me"
+            override val invoiceActionUploadOrPhoto: String = "Import / Camera"
+            override val invoiceActionImportFile: String = "Import Invoice (PDF/XML/OFD/Image)"
+            override val invoiceActionTakePhoto: String = "Take Invoice Photo"
+            override val invoiceActionManualEntry: String = "Manual Entry"
+            override val invoiceActionVerify: String = "Verify"
+            override val invoiceActionShare: String = "Share"
+            override val invoiceActionTrace: String = "Trace Ledger"
+            override val invoiceEmptyTitle: String = "No Invoices Found"
+            override val invoiceEmptySubtitle: String = "Tap Import / Camera or Manual Entry above to add invoices"
+            override val invoicePickerTitle: String = "Select & Split Invoices"
+            override val invoicePickerPlaceholder: String = "Tap to pick invoices from wallet or upload"
+            override val invoicePickerSelectAction: String = "Pick / Split"
+            override val invoiceSplitFull: String = "Full Balance"
+            override val invoiceSplitByLine: String = "By Line Items"
+            override val invoiceSplitByAmount: String = "Partial Amount"
+            override val invoiceShareSheetTitle: String = "Share Invoice"
+            override val invoiceTraceSheetTitle: String = "Invoice Allocation Traceability"
+            override val invoiceManualSheetTitle: String = "Manual Invoice Entry"
         }
 
         val JA_JP: MobileStrings = object : MobileStrings {
             override val locale: String = "ja-JP"
             override val appBrandTagline: String = "エンタープライズ向けモバイルワークスペース"
-            override val restoringSession: String = "ログイン状態を復元しています..."
+            override val restoringSession: String = "ワークスペースを準備しています"
             override val back: String = "戻る"
             override val refresh: String = "更新"
             override val cancel: String = "キャンセル"
@@ -2521,10 +2607,38 @@ interface MobileStrings {
             override val accountSecurityUnlinkedSuccess: String = "外部アカウントの連携を解除しました"
             override val accountSecurityLastLoginPrefix: String = "最終ログイン："
             override val accountSecurityTwoFactorSection: String = "パスワードと二要素認証"
-            override val accountSecurityTwoFactorHint: String = "安全なシステムブラウザで TOTP 認証アプリとリカバリーコードを管理します"
+            override val accountSecurityTwoFactorHint: String = "アプリ内で TOTP 認証アプリを設定・管理してアカウントを保護します"
             override val accountSecurityManage2faAction: String = "2FA 管理"
             override val accountSecurityChangePasswordAction: String = "パスワード変更"
             override val accountSecurityChangePasswordHint: String = "プロフィール画面でログインパスワードを変更します"
+            override val invoiceEntryTitle: String = "マイ領収書フォルダ"
+            override val invoiceEntrySubtitle: String = "PDF/XML/OFD 取込 · 撮影登録 · 共有と分割精算"
+            override val invoiceWalletTitle: String = "領収書フォルダ"
+            override val invoiceTabMine: String = "マイ票夹"
+            override val invoiceTabShared: String = "同僚共有"
+            override val invoiceTabPool: String = "会社プール"
+            override val invoiceSearchPlaceholder: String = "請求書番号・発行元・備考を検索"
+            override val invoiceSummaryAvailableCount: String = "利用可能件数"
+            override val invoiceSummaryAvailableGross: String = "精算可能残高"
+            override val invoiceSummarySharedWithMe: String = "共有受領"
+            override val invoiceActionUploadOrPhoto: String = "取込 / 撮影"
+            override val invoiceActionImportFile: String = "電子請求書を取込 (PDF/XML/OFD/画像)"
+            override val invoiceActionTakePhoto: String = "カメラで撮影"
+            override val invoiceActionManualEntry: String = "手動登録"
+            override val invoiceActionVerify: String = "真偽確認"
+            override val invoiceActionShare: String = "同僚に共有"
+            override val invoiceActionTrace: String = "配賦履歴追跡"
+            override val invoiceEmptyTitle: String = "利用可能な請求書がありません"
+            override val invoiceEmptySubtitle: String = "上の「取込 / 撮影」または「手動登録」から追加してください"
+            override val invoicePickerTitle: String = "請求書の選択・分割"
+            override val invoicePickerPlaceholder: String = "タップしてフォルダから選択またはアップロード"
+            override val invoicePickerSelectAction: String = "選択 / 分割"
+            override val invoiceSplitFull: String = "全額精算"
+            override val invoiceSplitByLine: String = "明細行で選択"
+            override val invoiceSplitByAmount: String = "一部金額のみ"
+            override val invoiceShareSheetTitle: String = "請求書を共有"
+            override val invoiceTraceSheetTitle: String = "請求書配賦トレーサビリティ"
+            override val invoiceManualSheetTitle: String = "請求書を手動登録"
         }
     }
 }

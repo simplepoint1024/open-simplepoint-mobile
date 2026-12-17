@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import org.simplepoint.mobile.android.i18n.LocalMessageCatalog
 import org.simplepoint.mobile.android.i18n.LocalMessageCatalogVersion
 import org.simplepoint.mobile.android.i18n.LocalMobileStrings
+import org.simplepoint.mobile.android.ui.common.InfiniteScrollEffect
+import org.simplepoint.mobile.android.ui.common.PaginationListFooter
 import org.simplepoint.mobile.android.i18n.resolveServerI18nLabel
 import org.simplepoint.mobile.android.theme.LocalSimplePointTheme
 import org.simplepoint.mobile.android.theme.SimplePointCard
@@ -260,7 +263,18 @@ fun MyPermissionsScreen(
                 )
             }
 
+            val permListState = rememberLazyListState()
+            InfiniteScrollEffect(
+                listState = permListState,
+                hasMore = state.accessHasNext,
+                isLoading = state.loadingAccess,
+                hasError = !state.errorMessage.isNullOrBlank(),
+                prefetchDistance = 4,
+                onLoadMore = onLoadMore
+            )
+
             LazyColumn(
+                state = permListState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -291,16 +305,15 @@ fun MyPermissionsScreen(
                         )
                     }
 
-                    if (state.accessHasNext) {
-                        item {
-                            OutlinedButton(
-                                onClick = onLoadMore,
-                                enabled = !state.loadingAccess,
-                                shape = sp.buttonShape,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(tr.loadMore)
-                            }
+                    if (state.accessItems.isNotEmpty()) {
+                        item(key = "perm-footer") {
+                            PaginationListFooter(
+                                loadedCount = state.accessItems.size,
+                                totalCount = null,
+                                hasMore = state.accessHasNext,
+                                loadingMore = state.loadingAccess && state.accessItems.isNotEmpty(),
+                                onLoadMore = onLoadMore
+                            )
                         }
                     }
                 }

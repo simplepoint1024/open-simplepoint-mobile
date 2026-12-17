@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -77,6 +78,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonElement
 import org.simplepoint.mobile.android.i18n.LocalMobileStrings
+import org.simplepoint.mobile.android.ui.common.InfiniteScrollEffect
+import org.simplepoint.mobile.android.ui.common.PaginationListFooter
 import org.simplepoint.mobile.android.theme.LocalSimplePointTheme
 import org.simplepoint.mobile.android.theme.SimplePointCard
 import org.simplepoint.mobile.android.theme.SimplePointEmptyState
@@ -373,6 +376,20 @@ fun WorkflowScreen(
             }
         }
 
+        val wfListState = rememberLazyListState()
+        val wfIsTaskTab = workflowState.activeTab == WorkflowListTab.PENDING ||
+            workflowState.activeTab == WorkflowListTab.COMPLETED
+        val wfLoadedCount = if (wfIsTaskTab) workflowState.tasks.size else workflowState.instances.size
+        val wfHasMore = wfLoadedCount.toLong() < workflowState.totalElements
+        InfiniteScrollEffect(
+            listState = wfListState,
+            hasMore = wfHasMore,
+            isLoading = workflowState.loading || workflowState.loadingMore,
+            hasError = !workflowState.errorMessage.isNullOrBlank(),
+            prefetchDistance = 4,
+            onLoadMore = onLoadMore
+        )
+
         PullToRefreshBox(
             isRefreshing = workflowState.loading,
             onRefresh = {
@@ -381,6 +398,7 @@ fun WorkflowScreen(
             modifier = Modifier.weight(1f)
         ) {
             LazyColumn(
+                state = wfListState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -434,11 +452,13 @@ fun WorkflowScreen(
                                 }
                             )
                         }
-                        if (workflowState.tasks.size.toLong() < workflowState.totalElements) {
+                        if (workflowState.tasks.isNotEmpty()) {
                             item(key = "wf-load-more-tasks") {
-                                WorkflowLoadMoreFooter(
-                                    loading = workflowState.loadingMore,
-                                    isEn = isEn,
+                                PaginationListFooter(
+                                    loadedCount = workflowState.tasks.size,
+                                    totalCount = workflowState.totalElements,
+                                    hasMore = workflowState.tasks.size.toLong() < workflowState.totalElements,
+                                    loadingMore = workflowState.loadingMore,
                                     onLoadMore = onLoadMore
                                 )
                             }
@@ -469,11 +489,13 @@ fun WorkflowScreen(
                                 onClick = { onOpenInstance(instance) }
                             )
                         }
-                        if (workflowState.instances.size.toLong() < workflowState.totalElements) {
+                        if (workflowState.instances.isNotEmpty()) {
                             item(key = "wf-load-more-inst") {
-                                WorkflowLoadMoreFooter(
-                                    loading = workflowState.loadingMore,
-                                    isEn = isEn,
+                                PaginationListFooter(
+                                    loadedCount = workflowState.instances.size,
+                                    totalCount = workflowState.totalElements,
+                                    hasMore = workflowState.instances.size.toLong() < workflowState.totalElements,
+                                    loadingMore = workflowState.loadingMore,
                                     onLoadMore = onLoadMore
                                 )
                             }

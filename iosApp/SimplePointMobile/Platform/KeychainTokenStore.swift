@@ -7,11 +7,12 @@ import SimplePointShared
 
 /// Production iOS Keychain token storage strictly isolated by `serverId`.
 /// Uses `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` so refresh tokens are never synced to iCloud.
-final class KeychainTokenStore {
+final class KeychainTokenStore: NSObject {
     private let service: String
 
     init(service: String = "org.simplepoint.mobile.oauth.tokens") {
         self.service = service
+        super.init()
     }
 
     func readData(serverId: String) -> Data? {
@@ -99,11 +100,12 @@ extension KeychainTokenStore: SecureStringVault {
 }
 
 /// Persists non-secret server profile metadata only (tokens stay strictly inside Keychain).
-final class UserDefaultsServerPrefs: PlainStringPreferences {
+final class UserDefaultsServerPrefs: NSObject, PlainStringPreferences {
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        super.init()
     }
 
     func getString(key: String) -> String? {

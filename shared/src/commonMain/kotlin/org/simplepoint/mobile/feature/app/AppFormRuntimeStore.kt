@@ -22,6 +22,8 @@ import org.simplepoint.mobile.core.auth.TenantWorkspaceContext
 import org.simplepoint.mobile.core.crypto.Sha256Pkce
 import org.simplepoint.mobile.core.network.SimplePointHttpClient
 import org.simplepoint.mobile.core.server.MobileDiscoveryDocument
+import org.simplepoint.mobile.feature.invoice.InvoiceFieldSelectionPayload
+import org.simplepoint.mobile.feature.invoice.InvoiceFieldValueCodec
 import org.simplepoint.mobile.form.ApplicationFormRecordMutationView
 import org.simplepoint.mobile.form.ApplicationFormRecordPageQuery
 import org.simplepoint.mobile.form.ApplicationFormRecordPageView
@@ -134,14 +136,19 @@ data class RelatedRecordsTabState(
     val label: String,
     val inverse: Boolean = false,
     val loading: Boolean = false,
+    val loadingMore: Boolean = false,
+    val page: Int = 0,
     val runtime: FormInverseRuntimeView? = null,
     val records: List<ApplicationFormRecordView> = emptyList(),
     val resolvedReferenceLabels: Map<String, String> = emptyMap(),
     val resolvedIdentityLabels: Map<String, String> = emptyMap(),
     val resolvedLiveValues: Map<String, JsonElement?> = emptyMap(),
     val total: Long = 0,
-    val errorMessage: String? = null
-)
+    val errorMessage: String? = null,
+    val loadMoreError: String? = null
+) {
+    val hasMore: Boolean get() = records.size.toLong() < total
+}
 
 /** Read-only drill-through record detail frame (supports arbitrarily nested reference & inverse jumps). */
 data class DrillThroughFrame(
@@ -231,10 +238,17 @@ data class ReferenceSearchUiState(
     val detailId: String? = null,
     val detailRowIndex: Int? = null,
     val loading: Boolean = false,
+    val loadingMore: Boolean = false,
     val keyword: String = "",
+    val page: Int = 0,
+    val size: Int = FormQueryBuilder.MOBILE_DEFAULT_PAGE_SIZE,
+    val total: Long = 0L,
     val options: List<FormReferenceOption> = emptyList(),
-    val errorMessage: String? = null
-)
+    val errorMessage: String? = null,
+    val loadMoreError: String? = null
+) {
+    val hasMore: Boolean get() = options.size.toLong() < total
+}
 
 data class IdentitySearchUiState(
     val kind: IdentityDirectoryKind,
@@ -276,7 +290,7 @@ data class AppFormRuntimeUiState(
     val cardConfig: RecordCardSummaryConfig = RecordCardSummaryConfig(null, emptyList()),
     val records: List<ApplicationFormRecordView> = emptyList(),
     val page: Int = 0,
-    val size: Int = FormQueryBuilder.DEFAULT_PAGE_SIZE,
+    val size: Int = FormQueryBuilder.MOBILE_DEFAULT_PAGE_SIZE,
     val total: Long = 0,
     val keyword: String = "",
     val resolvedReferenceLabels: Map<String, String> = emptyMap(),
@@ -288,8 +302,11 @@ data class AppFormRuntimeUiState(
     val identityPicker: IdentitySearchUiState? = null,
     val drillThroughStack: List<DrillThroughFrame> = emptyList(),
     val submissionSheet: WorkflowSubmissionSheetState? = null,
-    val errorMessage: String? = null
-)
+    val errorMessage: String? = null,
+    val loadMoreError: String? = null
+) {
+    val hasMore: Boolean get() = records.size.toLong() < total
+}
 
 /**
  * Full PC-parity low-code business runtime store supporting:
@@ -310,15 +327,22 @@ class AppFormRuntimeStore(
     val state: StateFlow<AppFormRuntimeUiState> = _state.asStateFlow()
 
     private val uuidRegex = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+    private var recordsLoadSeq: Long = 0L
     private var referenceSearchSeq: Long = 0L
     private var identitySearchSeq: Long = 0L
 
     fun clearForScopeChange(serverId: String? = null, tenantId: String? = null) {
+        recordsLoadSeq++
+        referenceSearchSeq++
+        identitySearchSeq++
         draftStore.clearScope(serverId = serverId, tenantId = tenantId)
         _state.value = AppFormRuntimeUiState()
     }
 
     fun closePage() {
+        recordsLoadSeq++
+        referenceSearchSeq++
+        identitySearchSeq++
         _state.value = AppFormRuntimeUiState()
     }
 
@@ -359,6 +383,7 @@ class AppFormRuntimeStore(
         applicationId: String,
         pageId: String
     ) {
+        recordsLoadSeq++
         _state.value = AppFormRuntimeUiState(
             isPageOpen = true,
             requestedApplicationId = applicationId,
@@ -377,9 +402,16 @@ class AppFormRuntimeStore(
             _state.value = _state.value.copy(
                 descriptor = descriptor,
                 cardConfig = cardConfig,
-                errorMessage = null
+                errorMessage = null,
+                loadMoreError = null
             )
-            loadRecords(discovery, workspace, page = 0, size = FormQueryBuilder.DEFAULT_PAGE_SIZE, keyword = "")
+            loadRecords(
+                discovery = discovery,
+                workspace = workspace,
+                page = 0,
+                size = FormQueryBuilder.MOBILE_DEFAULT_PAGE_SIZE,
+                keyword = ""
+            )
         } catch (ex: Exception) {
             if (_state.value.requestedApplicationId != applicationId || _state.value.requestedPageId != pageId) return
             _state.value = _state.value.copy(loading = false, errorMessage = ex.message)
@@ -403,10 +435,17 @@ class AppFormRuntimeStore(
             }
             return
         }
+        val reqSeq = ++recordsLoadSeq
         _state.value = if (append) {
-            _state.value.copy(loadingMore = true, errorMessage = null)
+            _state.value.copy(loadingMore = true, loadMoreError = null)
         } else {
-            _state.value.copy(loading = true, keyword = keyword, errorMessage = null)
+            _state.value.copy(
+                loading = true,
+                loadingMore = false,
+                keyword = keyword,
+                errorMessage = null,
+                loadMoreError = null
+            )
         }
         try {
             val query = FormQueryBuilder.buildListQuery(
@@ -424,11 +463,16 @@ class AppFormRuntimeStore(
                 workspace = workspace,
                 idempotent = true
             )
-            if (_state.value.descriptor?.pageId != desc.pageId) return
+            if (reqSeq != recordsLoadSeq || _state.value.descriptor?.pageId != desc.pageId) return
             val mergedRecords = if (append) {
                 (_state.value.records + result.records).distinctBy { it.id }
             } else {
                 result.records
+            }
+            val effectiveTotal = if (append && result.records.isEmpty()) {
+                mergedRecords.size.toLong()
+            } else {
+                maxOf(result.total, mergedRecords.size.toLong())
             }
             // Seed reference labels immediately from any embedded snapshots
             val seedRefLabels = _state.value.resolvedReferenceLabels.toMutableMap()
@@ -452,23 +496,35 @@ class AppFormRuntimeStore(
                     existingIdentityLabels = _state.value.resolvedIdentityLabels
                 )
             }.getOrDefault(HydratedPresentationBatch())
-            if (_state.value.descriptor?.pageId != desc.pageId) return
+            if (reqSeq != recordsLoadSeq || _state.value.descriptor?.pageId != desc.pageId) return
             _state.value = _state.value.copy(
                 loading = false,
                 loadingMore = false,
                 records = mergedRecords,
                 page = result.page,
                 size = result.size,
-                total = result.total,
+                total = effectiveTotal,
                 resolvedReferenceLabels = seedRefLabels + hydrated.referenceLabels,
                 drillThroughFlags = _state.value.drillThroughFlags + hydrated.drillThroughFlags,
                 resolvedIdentityLabels = _state.value.resolvedIdentityLabels + hydrated.identityLabels,
                 resolvedLiveValues = _state.value.resolvedLiveValues + hydrated.liveValues,
-                errorMessage = null
+                errorMessage = null,
+                loadMoreError = null
             )
         } catch (ex: Exception) {
-            if (_state.value.descriptor?.pageId != desc.pageId) return
-            _state.value = _state.value.copy(loading = false, loadingMore = false, errorMessage = ex.message)
+            if (reqSeq != recordsLoadSeq || _state.value.descriptor?.pageId != desc.pageId) return
+            _state.value = if (append) {
+                _state.value.copy(
+                    loadingMore = false,
+                    loadMoreError = ex.message?.takeIf { it.isNotBlank() } ?: "加载更多失败"
+                )
+            } else {
+                _state.value.copy(
+                    loading = false,
+                    loadingMore = false,
+                    errorMessage = ex.message
+                )
+            }
         }
     }
 
@@ -477,7 +533,7 @@ class AppFormRuntimeStore(
         workspace: TenantWorkspaceContext
     ) {
         val current = _state.value
-        if (current.loading || current.loadingMore || current.records.size >= current.total) return
+        if (current.loading || current.loadingMore || !current.hasMore) return
         loadRecords(
             discovery = discovery,
             workspace = workspace,
@@ -856,6 +912,93 @@ class AppFormRuntimeStore(
             resolvedReferenceLabels = refLabels,
             editor = newEditor
         )
+        persistSafeDraftIfEditable(workspace, desc, newEditor.values, newEditor.detailRows, newEditor.recordId, newEditor.currentState)
+    }
+
+    /**
+     * Applies a canonical `field.invoice@1` selection payload onto either a main form field or an
+     * owned detail-table row, automatically filling any linked numeric target fields declared on
+     * the component (gross reimbursement total, expense/budget amount, deductible input VAT).
+     */
+    fun applyInvoiceFieldSelection(
+        workspace: TenantWorkspaceContext?,
+        fieldId: String,
+        payload: InvoiceFieldSelectionPayload?,
+        component: FormComponentDefinition? = null,
+        detailId: String? = null,
+        detailRowIndex: Int? = null,
+        locale: String = "zh-CN"
+    ) {
+        val desc = _state.value.descriptor ?: return
+        val editor = _state.value.editor ?: return
+        if (editor.readOnlyView) return
+
+        val encoded: JsonElement? = payload?.takeIf { it.allocations.isNotEmpty() }?.let {
+            InvoiceFieldValueCodec.encode(it)
+        }
+        val summaryLabel: String? = payload?.takeIf { it.allocations.isNotEmpty() }?.let {
+            InvoiceFieldValueCodec.formatPayloadSummary(it, locale)
+        }
+        val resolvedComp = component ?: MobileFormLayoutFlattener.indexFieldComponents(desc.document)[fieldId]
+        val cfg = InvoiceFieldValueCodec.extractConfig(resolvedComp)
+
+        if (detailId != null && detailRowIndex != null) {
+            val detailDef = desc.document.detailById(detailId) ?: return
+            val existingRow = editor.detailRows[detailId]?.getOrNull(detailRowIndex) ?: return
+            val nextRow = existingRow.values.toMutableMap()
+            nextRow[fieldId] = encoded
+            if (payload != null && payload.allocations.isNotEmpty()) {
+                fun maybeFillDetail(targetFieldId: String?, decimalStr: String) {
+                    val tid = targetFieldId?.takeIf { it.isNotBlank() } ?: return
+                    val targetField = detailDef.fields.firstOrNull { it.fieldId == tid } ?: return
+                    if (!detailDef.readOnlyFieldIds.contains(tid) &&
+                        FormValueCodec.isFieldWriteAllowed(targetField, if (existingRow.id == null) null else editor.currentState)
+                    ) {
+                        nextRow[tid] = JsonPrimitive(decimalStr)
+                    }
+                }
+                maybeFillDetail(cfg.grossTargetFieldId, payload.totals.grossTotal)
+                maybeFillDetail(cfg.expenseBookTargetFieldId, payload.totals.expenseBookTotal)
+                maybeFillDetail(cfg.deductibleTaxTargetFieldId, payload.totals.deductibleTaxTotal)
+            }
+            upsertDetailRow(workspace, detailId, detailRowIndex, nextRow, locale)
+            return
+        }
+
+        val nextValues = editor.values.toMutableMap()
+        nextValues[fieldId] = encoded
+        val nextLabels = editor.valueLabels.toMutableMap()
+        if (summaryLabel != null) nextLabels[fieldId] = summaryLabel else nextLabels.remove(fieldId)
+
+        if (payload != null && payload.allocations.isNotEmpty()) {
+            fun maybeFillParent(targetFieldId: String?, decimalStr: String) {
+                val tid = targetFieldId?.takeIf { it.isNotBlank() } ?: return
+                val targetField = desc.document.fieldById(tid) ?: return
+                if (FormValueCodec.isFieldWriteAllowed(targetField, editor.currentState) &&
+                    targetField.calculated != true
+                ) {
+                    nextValues[tid] = JsonPrimitive(decimalStr)
+                    nextLabels.remove(tid)
+                }
+            }
+            maybeFillParent(cfg.grossTargetFieldId, payload.totals.grossTotal)
+            maybeFillParent(cfg.expenseBookTargetFieldId, payload.totals.expenseBookTotal)
+            maybeFillParent(cfg.deductibleTaxTargetFieldId, payload.totals.deductibleTaxTotal)
+        }
+
+        val updatedValues = FormValidationEngine.deriveFormTotals(desc.document, nextValues, editor.detailRows)
+        val reconciledMappings = reconcileMappings(editor.mappingDrafts, updatedValues, editor.detailRows)
+        val newEditor = rebuildEditorRenderItems(
+            desc = desc,
+            editor = editor.copy(
+                values = updatedValues,
+                valueLabels = nextLabels,
+                mappingDrafts = reconciledMappings,
+                validationIssues = editor.validationIssues.filterNot { it.targetId == fieldId }
+            ),
+            locale = locale
+        )
+        _state.value = _state.value.copy(editor = newEditor)
         persistSafeDraftIfEditable(workspace, desc, newEditor.values, newEditor.detailRows, newEditor.recordId, newEditor.currentState)
     }
 
@@ -1506,20 +1649,31 @@ class AppFormRuntimeStore(
         targetFieldId: String,
         keyword: String = "",
         detailId: String? = null,
-        detailRowIndex: Int? = null
+        detailRowIndex: Int? = null,
+        pageIndex: Int = 0,
+        append: Boolean = false
     ) {
         val desc = _state.value.descriptor ?: return
         val editor = _state.value.editor
+        val pageSize = FormQueryBuilder.MOBILE_DEFAULT_PAGE_SIZE
         val reqSeq = ++referenceSearchSeq
+        val existingPicker = _state.value.referencePicker
         _state.value = _state.value.copy(
-            referencePicker = ReferenceSearchUiState(
-                relationId = relationId,
-                targetFieldId = targetFieldId,
-                detailId = detailId,
-                detailRowIndex = detailRowIndex,
-                loading = true,
-                keyword = keyword
-            )
+            referencePicker = if (append && existingPicker != null && existingPicker.relationId == relationId) {
+                existingPicker.copy(loadingMore = true, loadMoreError = null)
+            } else {
+                ReferenceSearchUiState(
+                    relationId = relationId,
+                    targetFieldId = targetFieldId,
+                    detailId = detailId,
+                    detailRowIndex = detailRowIndex,
+                    loading = true,
+                    loadingMore = false,
+                    keyword = keyword,
+                    page = 0,
+                    size = pageSize
+                )
+            }
         )
         try {
             val fieldDef = if (detailId != null) {
@@ -1530,8 +1684,8 @@ class AppFormRuntimeStore(
             val reference = fieldDef?.reference
             val queryParams = mapOf(
                 "keyword" to keyword,
-                "page" to "0",
-                "size" to "50",
+                "page" to pageIndex.coerceAtLeast(0).toString(),
+                "size" to pageSize.toString(),
                 "formId" to desc.formId,
                 "formVersion" to desc.formVersion.toString()
             )
@@ -1585,6 +1739,16 @@ class AppFormRuntimeStore(
                 nextFlags["$relationId:${opt.id}"] = opt.canDrillThrough
                 nextFlags["$relationId:${opt.id.lowercase()}"] = opt.canDrillThrough
             }
+            val mergedOptions = if (append) {
+                (_state.value.referencePicker?.options.orEmpty() + page.records).distinctBy { it.id }
+            } else {
+                page.records
+            }
+            val effectiveTotal = if (append && page.records.isEmpty()) {
+                mergedOptions.size.toLong()
+            } else {
+                maxOf(page.total, mergedOptions.size.toLong())
+            }
             _state.value = _state.value.copy(
                 resolvedReferenceLabels = nextRefLabels,
                 drillThroughFlags = nextFlags,
@@ -1594,16 +1758,53 @@ class AppFormRuntimeStore(
                     detailId = detailId,
                     detailRowIndex = detailRowIndex,
                     loading = false,
+                    loadingMore = false,
                     keyword = keyword,
-                    options = page.records
+                    page = page.page,
+                    size = page.size.takeIf { it > 0 } ?: pageSize,
+                    total = effectiveTotal,
+                    options = mergedOptions,
+                    errorMessage = null,
+                    loadMoreError = null
                 )
             )
         } catch (ex: Exception) {
             if (reqSeq != referenceSearchSeq || _state.value.referencePicker?.relationId != relationId) return
             _state.value = _state.value.copy(
-                referencePicker = _state.value.referencePicker?.copy(loading = false, errorMessage = ex.message)
+                referencePicker = if (append) {
+                    _state.value.referencePicker?.copy(
+                        loadingMore = false,
+                        loadMoreError = ex.message?.takeIf { it.isNotBlank() } ?: "加载更多失败"
+                    )
+                } else {
+                    _state.value.referencePicker?.copy(
+                        loading = false,
+                        loadingMore = false,
+                        errorMessage = ex.message
+                    )
+                }
             )
         }
+    }
+
+    /** Appends the next page of authorized reference picker candidates when scrolling near the end. */
+    suspend fun loadMoreReferences(
+        discovery: MobileDiscoveryDocument,
+        workspace: TenantWorkspaceContext
+    ) {
+        val picker = _state.value.referencePicker ?: return
+        if (picker.loading || picker.loadingMore || !picker.hasMore) return
+        searchReferences(
+            discovery = discovery,
+            workspace = workspace,
+            relationId = picker.relationId,
+            targetFieldId = picker.targetFieldId,
+            keyword = picker.keyword,
+            detailId = picker.detailId,
+            detailRowIndex = picker.detailRowIndex,
+            pageIndex = picker.page + 1,
+            append = true
+        )
     }
 
     /**
@@ -1816,7 +2017,9 @@ class AppFormRuntimeStore(
         discovery: MobileDiscoveryDocument,
         workspace: TenantWorkspaceContext,
         tabKey: String,
-        forDrillThroughTop: Boolean = false
+        forDrillThroughTop: Boolean = false,
+        pageIndex: Int = 0,
+        append: Boolean = false
     ) {
         val desc = if (forDrillThroughTop) {
             _state.value.drillThroughStack.lastOrNull()?.descriptor
@@ -1849,8 +2052,13 @@ class AppFormRuntimeStore(
             }
         }
 
-        updateTab { it.copy(loading = true, errorMessage = null) }
+        updateTab {
+            if (append) it.copy(loadingMore = true, loadMoreError = null)
+            else it.copy(loading = true, loadingMore = false, errorMessage = null, loadMoreError = null)
+        }
         try {
+            val reqPage = pageIndex.coerceAtLeast(0)
+            val pageSize = FormQueryBuilder.MOBILE_DEFAULT_PAGE_SIZE
             if (!tab.isCollection) {
                 val params = mapOf(
                     "parentFormId" to desc.formId,
@@ -1867,7 +2075,7 @@ class AppFormRuntimeStore(
                 val page = api.post(
                     discovery = discovery,
                     path = "$basePath/query",
-                    body = ApplicationFormRecordPageQuery(page = 0, size = 20),
+                    body = ApplicationFormRecordPageQuery(page = reqPage, size = pageSize),
                     serializer = ApplicationFormRecordPageQuery.serializer(),
                     deserializer = ApplicationFormRecordPageView.serializer(),
                     workspace = workspace,
@@ -1880,20 +2088,25 @@ class AppFormRuntimeStore(
                         workspace = workspace,
                         desc = runtime.source,
                         records = page.records,
-                        existingRefLabels = emptyMap(),
-                        existingIdentityLabels = emptyMap()
+                        existingRefLabels = if (append) tab.resolvedReferenceLabels else emptyMap(),
+                        existingIdentityLabels = if (append) tab.resolvedIdentityLabels else emptyMap()
                     )
                 }.getOrDefault(HydratedPresentationBatch())
-                updateTab {
-                    it.copy(
+                updateTab { current ->
+                    val merged = if (append) (current.records + page.records).distinctBy { it.id } else page.records
+                    val effectiveTotal = if (append && page.records.isEmpty()) merged.size.toLong() else maxOf(page.total, merged.size.toLong())
+                    current.copy(
                         loading = false,
+                        loadingMore = false,
+                        page = page.page,
                         runtime = runtime,
-                        records = page.records,
-                        resolvedReferenceLabels = tabHydrated.referenceLabels,
-                        resolvedIdentityLabels = tabHydrated.identityLabels,
-                        resolvedLiveValues = tabHydrated.liveValues,
-                        total = page.total,
-                        errorMessage = null
+                        records = merged,
+                        resolvedReferenceLabels = (if (append) current.resolvedReferenceLabels else emptyMap()) + tabHydrated.referenceLabels,
+                        resolvedIdentityLabels = (if (append) current.resolvedIdentityLabels else emptyMap()) + tabHydrated.identityLabels,
+                        resolvedLiveValues = (if (append) current.resolvedLiveValues else emptyMap()) + tabHydrated.liveValues,
+                        total = effectiveTotal,
+                        errorMessage = null,
+                        loadMoreError = null
                     )
                 }
             } else {
@@ -1906,25 +2119,57 @@ class AppFormRuntimeStore(
                 val page = api.post(
                     discovery = discovery,
                     path = "/app/runtime/applications/${desc.applicationId}/pages/${desc.pageId}/records/$parentRecordId/collections/${tab.viewId}/query",
-                    body = ApplicationFormRecordPageQuery(page = 0, size = 20),
+                    body = ApplicationFormRecordPageQuery(page = reqPage, size = pageSize),
                     serializer = ApplicationFormRecordPageQuery.serializer(),
                     deserializer = ApplicationFormRecordPageView.serializer(),
                     workspace = workspace,
                     queryParams = params,
                     idempotent = true
                 )
-                updateTab {
-                    it.copy(
+                updateTab { current ->
+                    val merged = if (append) (current.records + page.records).distinctBy { it.id } else page.records
+                    val effectiveTotal = if (append && page.records.isEmpty()) merged.size.toLong() else maxOf(page.total, merged.size.toLong())
+                    current.copy(
                         loading = false,
-                        records = page.records,
-                        total = page.total,
-                        errorMessage = null
+                        loadingMore = false,
+                        page = page.page,
+                        records = merged,
+                        total = effectiveTotal,
+                        errorMessage = null,
+                        loadMoreError = null
                     )
                 }
             }
         } catch (ex: Exception) {
-            updateTab { it.copy(loading = false, errorMessage = ex.message) }
+            updateTab {
+                if (append) it.copy(loadingMore = false, loadMoreError = ex.message?.takeIf { m -> m.isNotBlank() } ?: "加载更多失败")
+                else it.copy(loading = false, loadingMore = false, errorMessage = ex.message)
+            }
         }
+    }
+
+    /** Appends the next page of records inside an active inverse-relation or collection tab. */
+    suspend fun loadMoreRelatedTabRecords(
+        discovery: MobileDiscoveryDocument,
+        workspace: TenantWorkspaceContext,
+        tabKey: String,
+        forDrillThroughTop: Boolean = false
+    ) {
+        val tabs = if (forDrillThroughTop) {
+            _state.value.drillThroughStack.lastOrNull()?.relatedTabs.orEmpty()
+        } else {
+            _state.value.editor?.relatedTabs.orEmpty()
+        }
+        val tab = tabs.firstOrNull { it.key == tabKey } ?: return
+        if (tab.loading || tab.loadingMore || !tab.hasMore) return
+        loadRelatedTabRecords(
+            discovery = discovery,
+            workspace = workspace,
+            tabKey = tabKey,
+            forDrillThroughTop = forDrillThroughTop,
+            pageIndex = tab.page + 1,
+            append = true
+        )
     }
 
     /** Loads submission/approval history for the active persisted record (matching PC Web `SubmissionHistory`). */

@@ -315,6 +315,100 @@ struct AttendanceMonthlyItem {
     let fieldWorkCount: Int
 }
 
+struct InvoiceSummaryItem {
+    let availableCount: Int64
+    let unusedCount: Int64
+    let partiallyUsedCount: Int64
+    let ownAvailableGross: Double
+    let sharedWithMeCount: Int64
+    let openRiskAlertCount: Int64
+}
+
+struct InvoiceLineRowItem: Identifiable, Hashable {
+    let id: String
+    let lineNo: Int
+    let goodsName: String
+    let taxRate: Double
+    let deductibleDefault: Bool
+    let lineGross: Double
+    let availableGross: Double
+}
+
+struct InvoiceListItem: Identifiable, Hashable {
+    let id: String
+    let categoryCode: String
+    let categoryLabel: String
+    let invoiceNo: String
+    let issueDate: String?
+    let sellerName: String
+    let buyerName: String?
+    let totalAmount: Double
+    let taxAmount: Double
+    let availableGross: Double
+    let usedGross: Double
+    let remainingFraction: Double
+    let usageStatus: String
+    let verifyStatus: String
+    let verifyLampLabel: String
+    let verifyLampTone: SimplePointSemanticTone
+    let buyerLampLabel: String
+    let buyerLampTone: SimplePointSemanticTone
+    let reuseLampLabel: String
+    let reuseLampTone: SimplePointSemanticTone
+    let activeShareCount: Int
+    let canShare: Bool
+    let hasAvailableQuota: Bool
+    let lines: [InvoiceLineRowItem]
+}
+
+struct InvoiceShareGrantRowItem: Identifiable, Hashable {
+    let id: String
+    let targetType: String
+    let targetLabel: String
+    let maxShareGross: Double?
+    let active: Bool
+}
+
+struct InvoicePreviewItem: Hashable {
+    let grossTotal: Double
+    let netTotal: Double
+    let taxTotal: Double
+    let deductibleTaxTotal: Double
+    let expenseBookTotal: Double
+    let blocked: Bool
+    let warningMessage: String?
+}
+
+struct InvoiceAllocationTraceRowItem: Identifiable, Hashable {
+    let id: String
+    let sourceRecordId: String
+    let splitMode: String
+    let allocatedGross: Double
+    let expenseBookAmount: Double
+    let deductibleTaxAmount: Double
+    let status: String
+    let claimantUserId: String?
+}
+
+struct InvoiceTraceModel {
+    let invoiceSeller: String
+    let invoiceNo: String
+    let totalAmount: Double
+    let consumedTotal: Double
+    let reservedTotal: Double
+    let availableTotal: Double
+    let balanced: Bool
+    let balanceSummary: String
+    let allocations: [InvoiceAllocationTraceRowItem]
+}
+
+struct InvoiceSplitDraftInput: Hashable {
+    let invoiceId: String
+    let invoiceLineId: String?
+    let splitMode: String // FULL | BY_LINE | BY_AMOUNT
+    let requestedGross: Double?
+}
+
 struct AppFormRenderItemModel: Identifiable {
     enum Kind {
         case groupHeader
@@ -367,6 +461,7 @@ final class MobileAppController: ObservableObject {
     @Published var activeTab: MobileNavigationTab = .home
     @Published var hasAnalyticsAccess: Bool = false
     @Published var hasAttendanceAccess: Bool = false
+    @Published var hasInvoiceAccess: Bool = false
     @Published var appearancePreset: SimplePointPreset = .classic
     @Published var appearanceMode: SimplePointThemeMode = .light
     @Published var appearanceSyncPending: Bool = false
@@ -380,6 +475,7 @@ final class MobileAppController: ObservableObject {
     @Published var biometricLockEnabled: Bool = false
     @Published var biometricLockTimeoutMinutes: Int = 1
     @Published var isAppLocked: Bool = false
+    @Published var coldLaunchResolved: Bool = false
     @Published var pinnedAppPaths: [String] = []
     @Published var availableAppUpdateVersion: String?
     @Published var availableAppUpdateBuildNumber: Int64?
@@ -401,10 +497,19 @@ final class MobileAppController: ObservableObject {
     // Workflow
     @Published var workflowTab: WorkflowTabFilter = .pending
     @Published var workflowLoading: Bool = false
+    @Published var workflowLoadingMore: Bool = false
+    @Published var workflowTotalElements: Int64 = 0
     @Published var workflowTasks: [WorkflowTaskItem] = []
     @Published var workflowInstances: [WorkflowInstanceItem] = []
     @Published var workflowDetail: WorkflowDetailModel?
     @Published var workflowError: String?
+
+    var workflowHasMore: Bool {
+        let loaded = (workflowTab == .pending || workflowTab == .completed)
+            ? workflowTasks.count
+            : workflowInstances.count
+        return Int64(loaded) < workflowTotalElements
+    }
 
     // Analytics Cockpit
     @Published var analyticsLoading: Bool = false
@@ -420,11 +525,18 @@ final class MobileAppController: ObservableObject {
     @Published var publishedApps: [PublishedAppItem] = []
     @Published var appRuntimePageOpen: Bool = false
     @Published var appRuntimeLoading: Bool = false
+    @Published var appRuntimeLoadingMore: Bool = false
+    @Published var appRuntimeTotal: Int64 = 0
     @Published var appRuntimeTitle: String = ""
     @Published var appRuntimeCanCreate: Bool = false
     @Published var appRuntimeCanEdit: Bool = false
     @Published var appRuntimeRecords: [AppRecordSummaryItem] = []
     @Published var appRuntimeError: String?
+    @Published var appRuntimeLoadMoreError: String?
+
+    var appRuntimeHasMore: Bool {
+        Int64(appRuntimeRecords.count) < appRuntimeTotal
+    }
 
     @Published var appEditorOpen: Bool = false
     @Published var appEditorTitle: String = ""
@@ -437,7 +549,15 @@ final class MobileAppController: ObservableObject {
 
     @Published var activeReferenceRelationId: String?
     @Published var activeReferenceFieldId: String?
+    @Published var referenceLoading: Bool = false
+    @Published var referenceLoadingMore: Bool = false
+    @Published var referenceTotal: Int64 = 0
+    @Published var referenceLoadMoreError: String?
     @Published var referenceOptions: [AppReferenceOptionItem] = []
+
+    var referenceHasMore: Bool {
+        Int64(referenceOptions.count) < referenceTotal
+    }
 
     // Phase 3: Attendance & On-Demand CoreLocation
     @Published var attendanceLoading: Bool = false
@@ -478,16 +598,46 @@ final class MobileAppController: ObservableObject {
     @Published var externalIdentities: [ExternalIdentityItem] = []
     @Published var accountSecurityLoading: Bool = false
     @Published var accountSecurityError: String?
+    @Published var accountSecurityStatusMessage: String?
     @Published var twoFactorEnabled: Bool = false
+    @Published var twoFactorEnforced: Bool = false
     @Published var twoFactorSetupRequired: Bool = false
     @Published var twoFactorConfirmedRequiresRelogin: Bool = false
     @Published var twoFactorSetupSecret: String?
+    @Published var twoFactorSetupOtpauthUrl: String?
     @Published var twoFactorSetupBusy: Bool = false
+    @Published var twoFactorDisableBusy: Bool = false
     @Published var userEmailVerified: Bool = false
     @Published var qrLoginTicket: String?
     @Published var qrLoginDeviceSummary: String?
     @Published var qrLoginClientIp: String?
     @Published var qrLoginSubmitting: Bool = false
+
+    // Phase 3: Invoice Wallet & field.invoice@1 Form Integration
+    @Published var invoiceScope: String = "MINE"
+    @Published var invoiceKeyword: String = ""
+    @Published var invoiceLoading: Bool = false
+    @Published var invoiceLoadingMore: Bool = false
+    @Published var invoiceUploading: Bool = false
+    @Published var invoiceSubmitting: Bool = false
+    @Published var invoiceVerifyingId: String?
+    @Published var invoiceItems: [InvoiceListItem] = []
+    @Published var invoiceTotalElements: Int64 = 0
+    @Published var invoiceSummary: InvoiceSummaryItem?
+    @Published var invoiceShares: [InvoiceShareGrantRowItem] = []
+    @Published var invoiceSharesLoading: Bool = false
+    @Published var invoicePreviewLoading: Bool = false
+    @Published var invoicePreview: InvoicePreviewItem?
+    @Published var invoicePreviewError: String?
+    @Published var invoiceTraceLoading: Bool = false
+    @Published var invoiceTrace: InvoiceTraceModel?
+    @Published var invoiceError: String?
+    @Published var invoiceLoadMoreError: String?
+    @Published var invoiceStatusMessage: String?
+
+    var invoiceHasMore: Bool {
+        Int64(invoiceItems.count) < invoiceTotalElements
+    }
 
     var currentAppVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
@@ -504,28 +654,19 @@ final class MobileAppController: ObservableObject {
     private let authLauncher = WebAuthSessionLauncher()
     private let keychain = KeychainTokenStore()
     private let locationService = CoreLocationService()
-    private var lastBackgroundedAt: Date?
+
+    private static func monotonicElapsedMs() -> Int64 {
+        Int64(ProcessInfo.processInfo.systemUptime * 1000.0)
+    }
 
     #if canImport(SimplePointShared)
-    private lazy var runtime: SimplePointMobileRuntime = SimplePointMobileRuntime(
-        httpClient: PlatformHttpClientKt.createPlatformHttpClient(),
-        tokenStore: VaultBackedSecureTokenStore(
-            vault: keychain,
-            json: SimplePointHttpClientKt.defaultSimplePointJson
-        ),
-        serverProfileStore: PreferencesServerProfileStore(
-            prefs: UserDefaultsServerPrefs(),
-            json: SimplePointHttpClientKt.defaultSimplePointJson
-        ),
-        draftVault: keychain,
-        messageCatalog: MessageCatalog(),
-        platformTag: "ios",
+    private lazy var runtime: SimplePointMobileRuntime = IosRuntimeBridge.shared.createRuntime(
+        vault: keychain,
+        prefs: UserDefaultsServerPrefs(),
         appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0",
         appBuildNumber: Int64((Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1").trimmingCharacters(in: .whitespacesAndNewlines)) ?? 1,
         deviceName: Self.currentIosDeviceName(),
-        allowInsecureHttp: false,
-        systemLocale: Locale.current.identifier,
-        clock: Kotlinx_datetimeClockSystem.shared
+        systemLocale: Locale.current.identifier
     )
     #endif
 
@@ -537,25 +678,58 @@ final class MobileAppController: ObservableObject {
         isRestoringSession = true
         defer { isRestoringSession = false }
         #if canImport(SimplePointShared)
-        let restored = (try? await runtime.restoreSessionOnLaunch())?.boolValue ?? false
+        let restored = (try? await runtime.restoreLocalSessionOnLaunch())?.boolValue ?? false
         syncAllSnapshotsFromKmp()
-        if restored && biometricLockEnabled {
-            isAppLocked = true
+        if restored {
+            Task { [weak self] in
+                guard let self else { return }
+                _ = try? await self.runtime.hydrateActiveSessionAfterLaunch()
+                self.syncAllSnapshotsFromKmp()
+            }
         }
+        #else
+        coldLaunchResolved = true
+        #endif
+    }
+
+    func suppressNextBackgroundLock() {
+        #if canImport(SimplePointShared)
+        runtime.appLock.suppressNextBackgroundLock(
+            nowElapsedMs: Self.monotonicElapsedMs(),
+            maxSuppressionDurationMs: 180_000
+        )
+        #endif
+    }
+
+    func openExternalUrlWithLockSuppression(_ url: URL) {
+        suppressNextBackgroundLock()
+        #if canImport(UIKit)
+        UIApplication.shared.open(url)
         #endif
     }
 
     func onAppEnteredBackground() {
-        lastBackgroundedAt = Date()
+        #if canImport(SimplePointShared)
+        runtime.appLock.onEnteredBackground(
+            nowElapsedMs: Self.monotonicElapsedMs(),
+            isAuthenticated: isAuthenticated,
+            lockEnabled: biometricLockEnabled,
+            isConfigurationChange: false
+        )
+        syncAllSnapshotsFromKmp()
+        #endif
     }
 
     func onAppReturnedForeground() async {
-        if biometricLockEnabled && isAuthenticated, let bgAt = lastBackgroundedAt {
-            let elapsed = Date().timeIntervalSince(bgAt)
-            if elapsed >= Double(biometricLockTimeoutMinutes * 60) {
-                isAppLocked = true
-            }
-        }
+        #if canImport(SimplePointShared)
+        runtime.appLock.onReturnedForeground(
+            nowElapsedMs: Self.monotonicElapsedMs(),
+            isAuthenticated: isAuthenticated,
+            lockEnabled: biometricLockEnabled,
+            timeoutMinutes: Int32(biometricLockTimeoutMinutes)
+        )
+        syncAllSnapshotsFromKmp()
+        #endif
         await ensureSessionFresh()
     }
 
@@ -563,12 +737,24 @@ final class MobileAppController: ObservableObject {
         let context = LAContext()
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            #if canImport(SimplePointShared)
+            runtime.appLock.onUnlockSucceeded()
+            syncAllSnapshotsFromKmp()
+            #else
             isAppLocked = false
+            #endif
             return true
         }
         do {
             let ok = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "验证身份以解锁 SimplePoint")
-            if ok { isAppLocked = false }
+            if ok {
+                #if canImport(SimplePointShared)
+                runtime.appLock.onUnlockSucceeded()
+                syncAllSnapshotsFromKmp()
+                #else
+                isAppLocked = false
+                #endif
+            }
             return ok
         } catch {
             return false
@@ -673,7 +859,32 @@ final class MobileAppController: ObservableObject {
         #if canImport(SimplePointShared)
         guard let discovery = runtime.serverProfiles.state.value.activeDiscovery else { return }
         _ = try? await runtime.accountSecurity.confirmTwoFactorSetup(discovery: discovery, code: code)
+        let ctx = runtime.workspace.state.value.workspaceContext
+        _ = try? await runtime.userProfile.loadProfile(discovery: discovery, workspace: ctx)
         syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func disableTwoFactor(password: String, code: String) async -> Bool {
+        #if canImport(SimplePointShared)
+        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery else { return false }
+        _ = try? await runtime.accountSecurity.disableTwoFactor(discovery: discovery, password: password, code: code)
+        let ctx = runtime.workspace.state.value.workspaceContext
+        _ = try? await runtime.userProfile.loadProfile(discovery: discovery, workspace: ctx)
+        syncAllSnapshotsFromKmp()
+        return !twoFactorEnabled && accountSecurityError == nil
+        #else
+        return false
+        #endif
+    }
+
+    func clearAccountSecurityMessages() {
+        #if canImport(SimplePointShared)
+        runtime.accountSecurity.clearTransientMessages()
+        syncAllSnapshotsFromKmp()
+        #else
+        accountSecurityError = nil
+        accountSecurityStatusMessage = nil
         #endif
     }
 
@@ -685,7 +896,8 @@ final class MobileAppController: ObservableObject {
         let enabled = runtime.userProfile.state.value.profile?.twoFactorEnabled ?? false
         _ = try? await runtime.accountSecurity.loadTwoFactorStatus(
             discovery: discovery,
-            knownTwoFactorEnabled: KotlinBoolean(bool: enabled)
+            knownTwoFactorEnabled: KotlinBoolean(bool: enabled),
+            silent: false
         )
         syncAllSnapshotsFromKmp()
         #endif
@@ -893,20 +1105,9 @@ final class MobileAppController: ObservableObject {
             discovery: discovery,
             registrationId: registrationId
         ), let url = URL(string: urlString) {
-            #if canImport(UIKit)
-            await UIApplication.shared.open(url)
-            #endif
+            openExternalUrlWithLockSuppression(url)
         }
         syncAllSnapshotsFromKmp()
-        #endif
-    }
-
-    func twoFactorSetupUrl() -> URL? {
-        #if canImport(SimplePointShared)
-        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery else { return nil }
-        return URL(string: runtime.accountSecurity.buildTwoFactorSetupUrl(discovery: discovery))
-        #else
-        return nil
         #endif
     }
 
@@ -950,6 +1151,17 @@ final class MobileAppController: ObservableObject {
             }
         }()
         try? await runtime.workflow.loadTab(discovery: discovery, workspace: ctx, tab: kmpTab, keyword: keyword, page: 0, size: 20)
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func loadMoreWorkflowItems() async {
+        #if canImport(SimplePointShared)
+        guard !workflowLoading, !workflowLoadingMore, workflowHasMore else { return }
+        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
+              let ctx = runtime.workspace.state.value.workspaceContext else { return }
+        workflowLoadingMore = true
+        try? await runtime.workflow.loadMore(discovery: discovery, workspace: ctx)
         syncAllSnapshotsFromKmp()
         #endif
     }
@@ -1165,7 +1377,14 @@ final class MobileAppController: ObservableObject {
         #if canImport(SimplePointShared)
         guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
               let ctx = runtime.workspace.state.value.workspaceContext else { return }
-        try? await runtime.appRuntime.loadRecords(discovery: discovery, workspace: ctx, page: 0, size: 50, keyword: runtime.appRuntime.state.value.keyword, append: false)
+        try? await runtime.appRuntime.loadRecords(
+            discovery: discovery,
+            workspace: ctx,
+            page: 0,
+            size: FormQueryBuilder.shared.MOBILE_DEFAULT_PAGE_SIZE,
+            keyword: runtime.appRuntime.state.value.keyword,
+            append: false
+        )
         syncAllSnapshotsFromKmp()
         #endif
     }
@@ -1174,7 +1393,26 @@ final class MobileAppController: ObservableObject {
         #if canImport(SimplePointShared)
         guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
               let ctx = runtime.workspace.state.value.workspaceContext else { return }
-        try? await runtime.appRuntime.loadRecords(discovery: discovery, workspace: ctx, page: 0, size: 50, keyword: keyword, append: false)
+        try? await runtime.appRuntime.loadRecords(
+            discovery: discovery,
+            workspace: ctx,
+            page: 0,
+            size: FormQueryBuilder.shared.MOBILE_DEFAULT_PAGE_SIZE,
+            keyword: keyword,
+            append: false
+        )
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func loadMorePublishedRecords() async {
+        #if canImport(SimplePointShared)
+        guard !appRuntimeLoading, !appRuntimeLoadingMore, appRuntimeHasMore else { return }
+        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
+              let ctx = runtime.workspace.state.value.workspaceContext else { return }
+        appRuntimeLoadingMore = true
+        appRuntimeLoadMoreError = nil
+        try? await runtime.appRuntime.loadMoreRecords(discovery: discovery, workspace: ctx)
         syncAllSnapshotsFromKmp()
         #endif
     }
@@ -1182,7 +1420,11 @@ final class MobileAppController: ObservableObject {
     func openNewPublishedRecord() {
         #if canImport(SimplePointShared)
         guard let ctx = runtime.workspace.state.value.workspaceContext else { return }
-        runtime.appRuntime.openNewRecord(workspace: ctx, locale: activeLocale)
+        runtime.appRuntime.openNewRecord(
+            workspace: ctx,
+            locale: activeLocale,
+            currentUserDisplayName: userDisplayName.isEmpty ? nil : userDisplayName
+        )
         syncAllSnapshotsFromKmp()
         if let discovery = runtime.serverProfiles.state.value.activeDiscovery {
             let loc = activeLocale
@@ -1214,14 +1456,12 @@ final class MobileAppController: ObservableObject {
 
     func updatePublishedField(fieldId: String, value: String, isBoolean: Bool = false) {
         #if canImport(SimplePointShared)
-        let element: JsonElement = isBoolean
-            ? JsonElementKt.JsonPrimitive(value: value.lowercased() == "true")
-            : JsonElementKt.JsonPrimitive(value: value)
-        runtime.appRuntime.updateFieldValue(
+        IosRuntimeBridge.shared.updatePublishedFieldText(
+            store: runtime.appRuntime,
             workspace: runtime.workspace.state.value.workspaceContext,
             fieldId: fieldId,
-            value: element,
-            displayLabel: nil,
+            value: value,
+            isBoolean: isBoolean,
             locale: activeLocale
         )
         syncAllSnapshotsFromKmp()
@@ -1264,8 +1504,22 @@ final class MobileAppController: ObservableObject {
             targetFieldId: fieldId,
             keyword: keyword,
             detailId: nil,
-            detailRowIndex: nil
+            detailRowIndex: nil,
+            pageIndex: 0,
+            append: false
         )
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func loadMoreReferences() async {
+        #if canImport(SimplePointShared)
+        guard !referenceLoading, !referenceLoadingMore, referenceHasMore else { return }
+        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
+              let ctx = runtime.workspace.state.value.workspaceContext else { return }
+        referenceLoadingMore = true
+        referenceLoadMoreError = nil
+        try? await runtime.appRuntime.loadMoreReferences(discovery: discovery, workspace: ctx)
         syncAllSnapshotsFromKmp()
         #endif
     }
@@ -1275,7 +1529,7 @@ final class MobileAppController: ObservableObject {
         guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
               let ctx = runtime.workspace.state.value.workspaceContext,
               let relId = activeReferenceRelationId else { return }
-        let kmpOpt = FormReferenceOption(id: option.id, version: 0, label: option.label, values: JsonObject(content: [:]), canDrillThrough: false)
+        let kmpOpt = IosRuntimeBridge.shared.createFormReferenceOption(id: option.id, label: option.label)
         try? await runtime.appRuntime.selectReferenceOption(
             discovery: discovery,
             workspace: ctx,
@@ -1426,12 +1680,13 @@ final class MobileAppController: ObservableObject {
                 capturedAtEpochMs: fix.capturedAtEpochMs
             )
             let label = String(format: "%.5f, %.5f (WGS84 · ±%.0fm)", fix.latitude, fix.longitude, fix.accuracyMeters)
-            runtime.appRuntime.updateFieldValue(
+            IosRuntimeBridge.shared.updatePublishedFieldLocation(
+                store: runtime.appRuntime,
                 workspace: runtime.workspace.state.value.workspaceContext,
                 fieldId: fieldId,
-                value: GeoCoordinateMath.shared.toFieldLocationJson(fix: kmpFix),
+                fix: kmpFix,
                 displayLabel: label,
-                locale: "zh-CN"
+                locale: activeLocale
             )
             syncAllSnapshotsFromKmp()
             #endif
@@ -1487,10 +1742,7 @@ final class MobileAppController: ObservableObject {
         #if canImport(SimplePointShared)
         guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
               let ctx = runtime.workspace.state.value.workspaceContext else { return }
-        let node = ContactOrgNodeView(
-            id: id, name: name, code: "", parentId: nil, type: nil, description: nil,
-            sort: nil, leaderId: nil, leaderName: nil, directMemberCount: 0, totalMemberCount: 0, hasChildren: false
-        )
+        let node = IosRuntimeBridge.shared.createOrgNode(id: id, name: name)
         try? await runtime.contacts.drillIntoOrg(discovery: discovery, workspace: ctx, org: node)
         syncAllSnapshotsFromKmp()
         #endif
@@ -1551,6 +1803,326 @@ final class MobileAppController: ObservableObject {
         #endif
     }
 
+    // MARK: - Invoice Wallet & field.invoice@1 Actions
+
+    func refreshInvoiceWallet() async {
+        #if canImport(SimplePointShared)
+        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
+              let ctx = runtime.workspace.state.value.workspaceContext else { return }
+        let scope = Self.toKmpInvoiceScope(invoiceScope)
+        try? await runtime.invoice.refreshWalletAndSummary(
+            discovery: discovery,
+            workspace: ctx,
+            scope: scope,
+            keyword: invoiceKeyword
+        )
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func loadInvoiceWallet(scope: String, keyword: String) async {
+        invoiceScope = scope
+        invoiceKeyword = keyword
+        #if canImport(SimplePointShared)
+        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
+              let ctx = runtime.workspace.state.value.workspaceContext else { return }
+        try? await runtime.invoice.loadWallet(
+            discovery: discovery,
+            workspace: ctx,
+            scope: Self.toKmpInvoiceScope(scope),
+            keyword: keyword,
+            page: 0,
+            size: InvoiceStore.companion.DEFAULT_PAGE_SIZE,
+            append: false
+        )
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func loadMoreInvoiceWallet() async {
+        #if canImport(SimplePointShared)
+        guard !invoiceLoading, !invoiceLoadingMore, invoiceHasMore else { return }
+        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
+              let ctx = runtime.workspace.state.value.workspaceContext else { return }
+        invoiceLoadingMore = true
+        invoiceLoadMoreError = nil
+        try? await runtime.invoice.loadMoreWallet(discovery: discovery, workspace: ctx)
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func uploadInvoiceFile(data: Data, fileName: String, mimeType: String) async {
+        #if canImport(SimplePointShared)
+        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
+              let ctx = runtime.workspace.state.value.workspaceContext else { return }
+        _ = try? await runtime.invoice.uploadInvoiceFile(
+            discovery: discovery,
+            workspace: ctx,
+            bytes: Self.toKotlinByteArray(data),
+            filename: fileName,
+            contentType: mimeType,
+            autoVerify: true,
+            ownershipScope: nil
+        )
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func createManualInvoice(
+        categoryCode: String,
+        invoiceNo: String,
+        sellerName: String?,
+        buyerName: String?,
+        issueDate: String?,
+        totalAmount: Double,
+        taxAmount: Double?,
+        remark: String?,
+        autoVerify: Bool
+    ) async -> Bool {
+        #if canImport(SimplePointShared)
+        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
+              let ctx = runtime.workspace.state.value.workspaceContext else { return false }
+        let net: KotlinDouble? = taxAmount.map { KotlinDouble(double: max(0.0, totalAmount - $0)) }
+        let cmd = CreateManualInvoiceCommand(
+            invoiceCategory: InvoiceCategory.companion.fromRaw(raw: categoryCode),
+            invoiceNo: invoiceNo,
+            invoiceCode: nil,
+            checkCode: nil,
+            issueDate: issueDate,
+            buyerName: buyerName,
+            buyerTaxNo: nil,
+            sellerName: sellerName,
+            sellerTaxNo: nil,
+            totalAmount: totalAmount,
+            amountExclTax: net,
+            taxAmount: taxAmount.map { KotlinDouble(double: $0) },
+            ownershipScope: IosRuntimeBridge.shared.privateOwnershipScope(),
+            remark: remark,
+            autoVerify: autoVerify
+        )
+        _ = try? await runtime.invoice.createManualInvoice(discovery: discovery, workspace: ctx, command: cmd)
+        syncAllSnapshotsFromKmp()
+        return invoiceError == nil
+        #else
+        return false
+        #endif
+    }
+
+    func verifyInvoice(invoiceId: String) async {
+        #if canImport(SimplePointShared)
+        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
+              let ctx = runtime.workspace.state.value.workspaceContext else { return }
+        _ = try? await runtime.invoice.verifyInvoice(discovery: discovery, workspace: ctx, invoiceId: invoiceId, providerCode: nil)
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func loadInvoiceShares(invoiceId: String) async {
+        #if canImport(SimplePointShared)
+        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
+              let ctx = runtime.workspace.state.value.workspaceContext else { return }
+        _ = try? await runtime.invoice.loadShares(discovery: discovery, workspace: ctx, invoiceId: invoiceId)
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func shareInvoice(invoiceId: String, targetType: String, targetId: String?, targetName: String?, maxShareGross: Double?) async {
+        #if canImport(SimplePointShared)
+        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
+              let ctx = runtime.workspace.state.value.workspaceContext else { return }
+        let type: ShareTargetType = {
+            switch targetType.uppercased() {
+            case "DEPARTMENT": return .department
+            case "TENANT_POOL": return .tenantPool
+            default: return .user
+            }
+        }()
+        _ = try? await runtime.invoice.shareInvoice(
+            discovery: discovery,
+            workspace: ctx,
+            invoiceId: invoiceId,
+            targetType: type,
+            targetId: targetId,
+            targetName: targetName,
+            maxShareGross: maxShareGross.map { KotlinDouble(double: $0) }
+        )
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func revokeInvoiceShare(invoiceId: String, grantId: String) async {
+        #if canImport(SimplePointShared)
+        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
+              let ctx = runtime.workspace.state.value.workspaceContext else { return }
+        _ = try? await runtime.invoice.revokeShare(discovery: discovery, workspace: ctx, invoiceId: invoiceId, grantId: grantId)
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func loadInvoiceTrace(invoiceId: String) async {
+        #if canImport(SimplePointShared)
+        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
+              let ctx = runtime.workspace.state.value.workspaceContext else { return }
+        _ = try? await runtime.invoice.loadTraceability(discovery: discovery, workspace: ctx, invoiceId: invoiceId)
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func previewInvoiceSplit(items: [InvoiceSplitDraftInput]) async {
+        #if canImport(SimplePointShared)
+        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
+              let ctx = runtime.workspace.state.value.workspaceContext else { return }
+        let kmpItems = items.map { item -> InvoiceAllocationPreviewItem in
+            let mode: SplitMode = {
+                switch item.splitMode.uppercased() {
+                case "BY_LINE": return .byLine
+                case "BY_AMOUNT": return .byAmount
+                default: return .full
+                }
+            }()
+            return InvoiceAllocationPreviewItem(
+                invoiceId: item.invoiceId,
+                invoiceLineId: item.invoiceLineId,
+                splitMode: mode,
+                requestedGross: item.requestedGross.map { KotlinDouble(double: $0) },
+                taxDeductibleOverride: nil,
+                expenseSubjectCode: nil,
+                budgetLedgerId: nil
+            )
+        }
+        _ = try? await runtime.invoice.previewSplit(
+            discovery: discovery,
+            workspace: ctx,
+            items: kmpItems,
+            budgetBasisOverride: nil,
+            requireVerifiedOverride: nil
+        )
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func confirmInvoiceFieldSelection(fieldId: String, items: [InvoiceSplitDraftInput]) {
+        #if canImport(SimplePointShared)
+        let invState = runtime.invoice.state.value
+        let byId = Dictionary(uniqueKeysWithValues: invState.items.map { ($0.id, $0) })
+        let payload: InvoiceFieldSelectionPayload
+        if let preview = invState.lastPreview, !preview.items.isEmpty {
+            payload = InvoiceFieldValueCodec.shared.buildFromPreview(preview: preview, invoicesById: byId)
+        } else {
+            var grossSum = 0.0
+            let entries = items.map { item -> InvoiceFieldAllocationEntry in
+                let inv = byId[item.invoiceId]
+                let gross = item.requestedGross ?? inv?.availableGross ?? 0.0
+                grossSum += gross
+                let grossStr = InvoiceMoneyFormatter.shared.format(amount: gross)
+                let snap: InvoiceFieldAllocationSnapshot? = inv.map {
+                    InvoiceFieldAllocationSnapshot(
+                        invoiceNo: $0.invoiceNo,
+                        invoiceCategory: $0.invoiceCategory.name,
+                        sellerName: $0.sellerName,
+                        issueDate: $0.issueDate,
+                        goodsSummary: $0.sellerName,
+                        verifyStatus: $0.verifyStatus.name,
+                        totalAmount: InvoiceMoneyFormatter.shared.format(amount: $0.totalAmount),
+                        sharedMultiClaim: gross + 0.005 < $0.totalAmount
+                    )
+                }
+                return InvoiceFieldAllocationEntry(
+                    allocationId: nil,
+                    invoiceId: item.invoiceId,
+                    invoiceLineId: item.invoiceLineId,
+                    splitMode: item.splitMode,
+                    allocatedGross: grossStr,
+                    allocatedNet: grossStr,
+                    allocatedTax: "0.00",
+                    taxDeductible: false,
+                    deductibleTaxAmount: "0.00",
+                    budgetBasis: "GROSS",
+                    expenseBookAmount: grossStr,
+                    snapshot: snap
+                )
+            }
+            let totalStr = InvoiceMoneyFormatter.shared.format(amount: grossSum)
+            let totals = InvoiceFieldTotals(
+                count: Int32(entries.count),
+                grossTotal: totalStr,
+                netTotal: totalStr,
+                taxTotal: "0.00",
+                deductibleTaxTotal: "0.00",
+                expenseBookTotal: totalStr
+            )
+            let draft = InvoiceFieldSelectionPayload(schemaVersion: 1, allocations: entries, totals: totals, fallbackSummary: nil)
+            let summary = InvoiceFieldValueCodec.shared.formatPayloadSummary(payload: draft, locale: activeLocale)
+            payload = InvoiceFieldSelectionPayload(schemaVersion: 1, allocations: entries, totals: totals, fallbackSummary: summary)
+        }
+        runtime.appRuntime.applyInvoiceFieldSelection(
+            workspace: runtime.workspace.state.value.workspaceContext,
+            fieldId: fieldId,
+            payload: payload,
+            component: nil,
+            detailId: nil,
+            detailRowIndex: nil,
+            locale: activeLocale
+        )
+        runtime.invoice.clearPreview()
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func clearInvoiceFieldSelection(fieldId: String) {
+        #if canImport(SimplePointShared)
+        runtime.appRuntime.applyInvoiceFieldSelection(
+            workspace: runtime.workspace.state.value.workspaceContext,
+            fieldId: fieldId,
+            payload: nil,
+            component: nil,
+            detailId: nil,
+            detailRowIndex: nil,
+            locale: activeLocale
+        )
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func clearInvoicePreview() {
+        #if canImport(SimplePointShared)
+        runtime.invoice.clearPreview()
+        syncAllSnapshotsFromKmp()
+        #else
+        invoicePreview = nil
+        invoicePreviewError = nil
+        #endif
+    }
+
+    func clearInvoiceFeedback() {
+        #if canImport(SimplePointShared)
+        runtime.invoice.clearFeedback()
+        syncAllSnapshotsFromKmp()
+        #else
+        invoiceStatusMessage = nil
+        invoiceError = nil
+        #endif
+    }
+
+    #if canImport(SimplePointShared)
+    private static func toKmpInvoiceScope(_ raw: String) -> InvoiceWalletScope {
+        switch raw.uppercased() {
+        case "SHARED": return .shared
+        case "POOL": return .pool
+        case "ALL": return .all
+        default: return .mine
+        }
+    }
+
+    private static func toKotlinByteArray(_ data: Data) -> KotlinByteArray {
+        let array = KotlinByteArray(size: Int32(data.count))
+        for (idx, byte) in data.enumerated() {
+            array.set(index: Int32(idx), value: Int8(bitPattern: byte))
+        }
+        return array
+    }
+    #endif
+
     #if canImport(SimplePointShared)
     private func syncAllSnapshotsFromKmp() {
         let serverState = runtime.serverProfiles.state.value
@@ -1601,6 +2173,7 @@ final class MobileAppController: ObservableObject {
         if !visibleTabs.contains(activeTab) { activeTab = visibleTabs.first ?? .home }
         hasAnalyticsAccess = ws.hasAnalyticsAccess
         hasAttendanceAccess = serverState.activeDiscovery?.capabilities.attendance ?? false
+        hasInvoiceAccess = (serverState.activeDiscovery?.capabilities.invoice ?? false) && !(ws.workspaceContext?.tenantId?.isEmpty ?? true)
         appearancePreset = (ws.appearance.preset == .google) ? .google : .classic
         appearanceMode = {
             switch ws.appearance.mode {
@@ -1610,8 +2183,8 @@ final class MobileAppController: ObservableObject {
             }
         }()
         appearanceSyncPending = ws.appearanceSyncPending
-        languagePreference = runtime.languagePreference.value
-        activeLocale = runtime.activeLocale.value
+        languagePreference = IosRuntimeBridge.shared.languagePreference(runtime: runtime)
+        activeLocale = IosRuntimeBridge.shared.activeLocale(runtime: runtime)
         publishedApps = ws.publishedAppEntries.map { entry in
             let parsed = entry.parseAppAndPageIds()
             return PublishedAppItem(
@@ -1630,14 +2203,17 @@ final class MobileAppController: ObservableObject {
         homeLoading = ps.loading
         homeFromOfflineCache = ps.fromOfflineCache
         homeError = ps.errorMessage
-        biometricLockEnabled = runtime.biometricLockEnabled.value.boolValue
-        biometricLockTimeoutMinutes = Int(runtime.biometricLockTimeoutMinutes.value.int32Value)
-        pinnedAppPaths = runtime.pinnedAppPaths.value as? [String] ?? []
-        isNetworkOnline = runtime.isNetworkOnline.value.boolValue
-        checkingAppUpdate = runtime.checkingAppUpdate.value.boolValue
-        appUpdateFeedback = runtime.appUpdateFeedback.value as String?
-        showAppUpdatePrompt = runtime.showAppUpdatePrompt.value.boolValue
-        if let rel = runtime.availableAppUpdate.value {
+        biometricLockEnabled = IosRuntimeBridge.shared.biometricLockEnabled(runtime: runtime)
+        biometricLockTimeoutMinutes = Int(IosRuntimeBridge.shared.biometricLockTimeoutMinutes(runtime: runtime))
+        let lockState = runtime.appLock.state.value
+        isAppLocked = lockState.locked
+        coldLaunchResolved = lockState.coldLaunchResolved
+        pinnedAppPaths = IosRuntimeBridge.shared.pinnedAppPaths(runtime: runtime)
+        isNetworkOnline = IosRuntimeBridge.shared.isNetworkOnline(runtime: runtime)
+        checkingAppUpdate = IosRuntimeBridge.shared.checkingAppUpdate(runtime: runtime)
+        appUpdateFeedback = IosRuntimeBridge.shared.appUpdateFeedback(runtime: runtime)
+        showAppUpdatePrompt = IosRuntimeBridge.shared.showAppUpdatePrompt(runtime: runtime)
+        if let rel = IosRuntimeBridge.shared.availableAppUpdate(runtime: runtime) {
             availableAppUpdateVersion = rel.latestVersion
             availableAppUpdateBuildNumber = rel.latestBuildNumber?.int64Value
             availableAppUpdateNotes = rel.releaseNotes
@@ -1683,6 +2259,8 @@ final class MobileAppController: ObservableObject {
 
         let wf = runtime.workflow.state.value
         workflowLoading = wf.loading
+        workflowLoadingMore = wf.loadingMore
+        workflowTotalElements = wf.totalElements
         workflowError = wf.errorMessage
         workflowTasks = wf.tasks.map {
             WorkflowTaskItem(
@@ -1701,11 +2279,9 @@ final class MobileAppController: ObservableObject {
         }
         if let detail = wf.detail {
             let matter = detail.progress?.matter
-            let protectedKeys = detail.runtimeForm?.protectedVariables ?? []
-            let entries: [(String, String)] = (detail.runtimeForm?.values ?? [:]).map { key, value in
-                let display = protectedKeys.contains(key) ? "••• (字段受权限保护)" : value.description.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
-                return (key, display)
-            }
+            let entries: [(String, String)] = IosRuntimeBridge.shared
+                .workflowFormDisplayEntries(form: detail.runtimeForm)
+                .map { ($0.key, $0.value) }
             workflowDetail = WorkflowDetailModel(
                 loading: detail.loading,
                 title: detail.displayTitle,
@@ -1760,11 +2336,9 @@ final class MobileAppController: ObservableObject {
                     shareFraction: Double(b.shareFraction)
                 )
             }
-            let rows: [[(String, String)]] = widget.rows.map { row in
-                widget.columns.map { col in
-                    (col.label, widget.cellText(row: row, fieldId: col.fieldId, columnType: col.type))
-                }
-            }
+            let rows: [[(String, String)]] = IosRuntimeBridge.shared
+                .analyticsWidgetAlertRows(widget: widget)
+                .map { row in row.map { ($0.key, $0.value) } }
             return AnalyticsWidgetItem(
                 id: widget.widgetId,
                 title: widget.title,
@@ -1790,36 +2364,35 @@ final class MobileAppController: ObservableObject {
         let desc = ar.descriptor
         appRuntimePageOpen = desc != nil
         appRuntimeLoading = ar.loading
+        appRuntimeLoadingMore = ar.loadingMore
+        appRuntimeTotal = ar.total
         appRuntimeTitle = (desc?.pageName.isEmpty == false ? desc?.pageName : desc?.formName) ?? ""
         appRuntimeCanCreate = desc?.capabilities.canCreate ?? false
         appRuntimeCanEdit = desc?.capabilities.canEdit ?? false
         appRuntimeError = ar.errorMessage
+        appRuntimeLoadMoreError = ar.loadMoreError
         if let doc = desc?.document {
             appRuntimeRecords = ar.records.map { record in
                 let titleField = ar.cardConfig.titleFieldId.flatMap { doc.fieldById(fieldId: $0) }
                 let titleText = titleField.map {
-                    MobileFormLayoutFlattener.shared.formatRecordFieldDisplay(
+                    IosRuntimeBridge.shared.formatRecordFieldDisplay(
+                        state: ar,
                         record: record,
                         field: $0,
-                        locale: activeLocale,
                         document: doc,
-                        resolvedReferenceLabels: ar.resolvedReferenceLabels,
-                        resolvedIdentityLabels: ar.resolvedIdentityLabels,
-                        resolvedLiveValues: ar.resolvedLiveValues
+                        locale: activeLocale
                     )
                 } ?? record.id
                 let summaries: [(String, String)] = ar.cardConfig.summaryFieldIds.compactMap { fid in
                     guard let field = doc.fieldById(fieldId: fid) else { return nil }
                     return (
                         field.localizedLabel(locale: activeLocale),
-                        MobileFormLayoutFlattener.shared.formatRecordFieldDisplay(
+                        IosRuntimeBridge.shared.formatRecordFieldDisplay(
+                            state: ar,
                             record: record,
                             field: field,
-                            locale: activeLocale,
                             document: doc,
-                            resolvedReferenceLabels: ar.resolvedReferenceLabels,
-                            resolvedIdentityLabels: ar.resolvedIdentityLabels,
-                            resolvedLiveValues: ar.resolvedLiveValues
+                            locale: activeLocale
                         )
                     )
                 }
@@ -1837,7 +2410,6 @@ final class MobileAppController: ObservableObject {
             appEditorRestoredFromDraft = editor.restoredFromOfflineDraft
             appEditorError = editor.errorMessage
             appEditorTitle = editor.readOnlyView ? "查看单据" : (editor.recordId == nil ? "新增单据" : "编辑单据")
-            let displayValues = editor.displayValues()
             appEditorItems = editor.renderItems.compactMap { item in
                 if let group = item as? MobileRenderItemGroupHeader {
                     return AppFormRenderItemModel(id: group.key, label: group.title, placeholder: "", kind: .groupHeader)
@@ -1855,18 +2427,12 @@ final class MobileAppController: ObservableObject {
                 if let detailItem = item as? MobileRenderItemDetailTableItem {
                     let rows = editor.detailRows[detailItem.detail.detailId] ?? []
                     let summaries = rows.map { row in
-                        detailItem.detail.fields.prefix(3).map { col in
-                            let formatted = MobileFormLayoutFlattener.shared.formatFieldValueForDisplay(
-                                field: col,
-                                raw: row.values[col.fieldId],
-                                component: nil,
-                                valueLabel: nil,
-                                resolvedReferenceLabels: ar.resolvedReferenceLabels,
-                                resolvedIdentityLabels: ar.resolvedIdentityLabels,
-                                locale: activeLocale
-                            )
-                            return "\(col.localizedLabel(locale: activeLocale)):\(formatted)"
-                        }.joined(separator: " · ")
+                        IosRuntimeBridge.shared.formatDetailRowSummary(
+                            state: ar,
+                            detail: detailItem.detail,
+                            row: row,
+                            locale: activeLocale
+                        )
                     }
                     return AppFormRenderItemModel(
                         id: detailItem.key,
@@ -1877,13 +2443,10 @@ final class MobileAppController: ObservableObject {
                 }
                 if let fieldItem = item as? MobileRenderItemFieldItem {
                     let fid = fieldItem.field.fieldId
-                    let val = MobileFormLayoutFlattener.shared.formatFieldValueForDisplay(
-                        field: fieldItem.field,
-                        raw: displayValues[fid],
-                        component: fieldItem.component,
-                        valueLabel: editor.valueLabels[fid],
-                        resolvedReferenceLabels: ar.resolvedReferenceLabels,
-                        resolvedIdentityLabels: ar.resolvedIdentityLabels,
+                    let val = IosRuntimeBridge.shared.formatEditorFieldDisplay(
+                        state: ar,
+                        editor: editor,
+                        fieldItem: fieldItem,
                         locale: activeLocale
                     )
                     let displayOrRaw = (val == "—") ? "" : val
@@ -1917,10 +2480,18 @@ final class MobileAppController: ObservableObject {
         if let picker = ar.referencePicker {
             activeReferenceRelationId = picker.relationId
             activeReferenceFieldId = picker.targetFieldId
+            referenceLoading = picker.loading
+            referenceLoadingMore = picker.loadingMore
+            referenceTotal = picker.total
+            referenceLoadMoreError = picker.loadMoreError
             referenceOptions = picker.options.map { AppReferenceOptionItem(id: $0.id, label: $0.label) }
         } else {
             activeReferenceRelationId = nil
             activeReferenceFieldId = nil
+            referenceLoading = false
+            referenceLoadingMore = false
+            referenceTotal = 0
+            referenceLoadMoreError = nil
             referenceOptions = []
         }
 
@@ -2036,12 +2607,16 @@ final class MobileAppController: ObservableObject {
         let sec = runtime.accountSecurity.state.value
         accountSecurityLoading = sec.loadingSessions || sec.loadingExternalIdentities
         accountSecurityError = sec.errorMessage
-        twoFactorEnabled = runtime.userProfile.state.value.profile?.twoFactorEnabled ?? false
+        accountSecurityStatusMessage = sec.statusMessage
+        twoFactorEnabled = sec.twoFactorEnabled || (runtime.userProfile.state.value.profile?.twoFactorEnabled ?? false)
+        twoFactorEnforced = sec.twoFactorEnforced
         userEmailVerified = runtime.userProfile.state.value.profile?.emailVerified?.boolValue ?? false
         twoFactorSetupRequired = sec.twoFactorSetupRequired
         twoFactorConfirmedRequiresRelogin = sec.twoFactorConfirmedRequiresRelogin
         twoFactorSetupSecret = sec.twoFactorSetupChallenge?.secret
+        twoFactorSetupOtpauthUrl = sec.twoFactorSetupChallenge?.otpauthUrl
         twoFactorSetupBusy = sec.twoFactorSetupBusy
+        twoFactorDisableBusy = sec.twoFactorDisableBusy
         qrLoginTicket = sec.qrLoginPreview?.ticket
         qrLoginDeviceSummary = sec.qrLoginPreview?.deviceSummary
         qrLoginClientIp = sec.qrLoginPreview?.clientIp
@@ -2069,6 +2644,140 @@ final class MobileAppController: ObservableObject {
                 linked: $0.linked,
                 email: $0.email,
                 lastLoginAt: $0.lastLoginAt ?? $0.linkedAt
+            )
+        }
+
+        let inv = runtime.invoice.state.value
+        invoiceScope = inv.activeScope.name
+        invoiceKeyword = inv.keyword
+        invoiceLoading = inv.loading
+        invoiceLoadingMore = inv.loadingMore
+        invoiceUploading = inv.uploading
+        invoiceSubmitting = inv.submitting
+        invoiceVerifyingId = inv.verifyingInvoiceId
+        invoiceTotalElements = inv.totalElements
+        invoiceError = inv.errorMessage
+        invoiceLoadMoreError = inv.loadMoreError
+        invoiceStatusMessage = inv.statusMessage
+        invoiceSummary = inv.summary.map { s in
+            InvoiceSummaryItem(
+                availableCount: s.availableCount,
+                unusedCount: s.unusedCount,
+                partiallyUsedCount: s.partiallyUsedCount,
+                ownAvailableGross: s.ownAvailableGross,
+                sharedWithMeCount: s.sharedWithMeCount,
+                openRiskAlertCount: s.openRiskAlertCount
+            )
+        }
+        invoiceItems = inv.items.map { item in
+            let (vLabel, vTone): (String, SimplePointSemanticTone) = {
+                switch item.verifyStatus {
+                case .verified: return ("已验真", .success)
+                case .sandboxVerified: return ("沙箱已验", .success)
+                case .unverified: return ("未验真", .warning)
+                case .redFlushed: return ("已红冲", .danger)
+                case .voided: return ("已作废", .danger)
+                default: return ("状态异常", .danger)
+                }
+            }()
+            let (bLabel, bTone): (String, SimplePointSemanticTone) = {
+                switch item.buyerCheckLevel.uppercased() {
+                case "BLOCK", "BLOCKED", "ERROR": return ("抬头不符", .danger)
+                case "WARN", "WARNING": return ("待核对", .warning)
+                default: return ("匹配", .success)
+                }
+            }()
+            let (rLabel, rTone): (String, SimplePointSemanticTone) = {
+                if item.isRiskyVerifyStatus { return ("已冻结", .danger) }
+                if item.usageStatus == .fullyUsed || item.availableGross <= 0.0 { return ("已用完", .neutral) }
+                if item.usageStatus == .partiallyUsed { return ("剩余可拆", .info) }
+                return ("可报销", .success)
+            }()
+            let lineRows = item.lines.map { line in
+                InvoiceLineRowItem(
+                    id: line.id,
+                    lineNo: Int(line.lineNo),
+                    goodsName: line.goodsName,
+                    taxRate: line.taxRate,
+                    deductibleDefault: line.deductibleDefault,
+                    lineGross: line.lineGross,
+                    availableGross: line.availableGross
+                )
+            }
+            return InvoiceListItem(
+                id: item.id,
+                categoryCode: item.invoiceCategory.name,
+                categoryLabel: item.invoiceCategory.displayLabel(locale: activeLocale),
+                invoiceNo: item.invoiceNo,
+                issueDate: item.issueDate,
+                sellerName: (item.sellerName?.isEmpty == false ? item.sellerName! : item.invoiceNo),
+                buyerName: item.buyerName,
+                totalAmount: item.totalAmount,
+                taxAmount: item.taxAmount,
+                availableGross: item.availableGross,
+                usedGross: item.usedGross,
+                remainingFraction: Double(item.remainingFraction),
+                usageStatus: item.usageStatus.name,
+                verifyStatus: item.verifyStatus.name,
+                verifyLampLabel: vLabel,
+                verifyLampTone: vTone,
+                buyerLampLabel: bLabel,
+                buyerLampTone: bTone,
+                reuseLampLabel: rLabel,
+                reuseLampTone: rTone,
+                activeShareCount: Int(item.activeShareCount),
+                canShare: item.canShare,
+                hasAvailableQuota: item.hasAvailableQuota,
+                lines: lineRows
+            )
+        }
+        invoiceSharesLoading = inv.sharesLoading
+        invoiceShares = inv.shares.map { grant in
+            InvoiceShareGrantRowItem(
+                id: grant.id,
+                targetType: grant.grantTargetType.name,
+                targetLabel: (grant.grantTargetName?.isEmpty == false ? grant.grantTargetName! : (grant.grantTargetId ?? "企业公共池")),
+                maxShareGross: grant.maxShareGross?.doubleValue,
+                active: grant.isActive
+            )
+        }
+        invoicePreviewLoading = inv.previewLoading
+        invoicePreviewError = inv.previewError
+        invoicePreview = inv.lastPreview.map { p in
+            let warnMsg = p.complianceReport?.items.first(where: { $0.level.uppercased() != "PASS" })?.message
+            return InvoicePreviewItem(
+                grossTotal: p.grossTotal,
+                netTotal: p.netTotal,
+                taxTotal: p.taxTotal,
+                deductibleTaxTotal: p.deductibleTaxTotal,
+                expenseBookTotal: p.expenseBookTotal,
+                blocked: p.blocked,
+                warningMessage: warnMsg
+            )
+        }
+        invoiceTraceLoading = inv.traceLoading
+        invoiceTrace = inv.activeTrace.map { t in
+            InvoiceTraceModel(
+                invoiceSeller: t.invoice?.sellerName ?? t.invoice?.invoiceNo ?? "",
+                invoiceNo: t.invoice?.invoiceNo ?? "",
+                totalAmount: t.invoice?.totalAmount ?? 0.0,
+                consumedTotal: t.consumedTotal,
+                reservedTotal: t.reservedTotal,
+                availableTotal: t.availableTotal,
+                balanced: t.balanced,
+                balanceSummary: t.balanceSummary,
+                allocations: t.allocations.map { a in
+                    InvoiceAllocationTraceRowItem(
+                        id: a.id,
+                        sourceRecordId: a.sourceRecordId ?? a.id,
+                        splitMode: a.splitMode.name,
+                        allocatedGross: a.allocatedGross,
+                        expenseBookAmount: a.expenseBookAmount,
+                        deductibleTaxAmount: a.deductibleTaxAmount,
+                        status: a.allocationStatus.name,
+                        claimantUserId: a.claimantUserId
+                    )
+                }
             )
         }
     }

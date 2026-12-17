@@ -144,6 +144,8 @@ fun AccountSecurityScreen(
                 String.format(tr.accountSecurityRevokedOthersSuccessFormat, count)
             }
             raw == "external_unlinked" -> tr.accountSecurityUnlinkedSuccess
+            raw == "two_factor_enabled" -> "两步验证（2FA）已开启"
+            raw == "two_factor_disabled" -> "两步验证（2FA）已关闭"
             else -> raw
         }
     }

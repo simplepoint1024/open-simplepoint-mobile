@@ -5,6 +5,7 @@ struct AppRuntimeFormView: View {
     @ObservedObject var controller: MobileAppController
     let onClose: () -> Void
     @State private var refKeyword: String = ""
+    @State private var activeInvoiceField: (fieldId: String, label: String)? = nil
 
     var body: some View {
         NavigationStack {
@@ -101,13 +102,66 @@ struct AppRuntimeFormView: View {
                                     Task { await controller.searchReferences(relationId: rel, fieldId: fid, keyword: refKeyword) }
                                 }
                             }
-                        List(controller.referenceOptions) { opt in
-                            Button {
-                                if let fid = controller.activeReferenceFieldId {
-                                    Task { await controller.selectReference(fieldId: fid, option: opt) }
+                        List {
+                            let options = controller.referenceOptions
+                            let prefetchThreshold = max(0, options.count - 4)
+                            ForEach(Array(options.enumerated()), id: \.element.id) { index, opt in
+                                Button {
+                                    if let fid = controller.activeReferenceFieldId {
+                                        Task { await controller.selectReference(fieldId: fid, option: opt) }
+                                    }
+                                } label: {
+                                    Text(opt.label.isEmpty ? opt.id : opt.label)
                                 }
-                            } label: {
-                                Text(opt.label.isEmpty ? opt.id : opt.label)
+                                .onAppear {
+                                    if index >= prefetchThreshold,
+                                       controller.referenceHasMore,
+                                       !controller.referenceLoading,
+                                       !controller.referenceLoadingMore,
+                                       controller.referenceLoadMoreError == nil {
+                                        Task { await controller.loadMoreReferences() }
+                                    }
+                                }
+                            }
+
+                            if controller.referenceLoadingMore {
+                                HStack(spacing: 8) {
+                                    Spacer()
+                                    ProgressView()
+                                    Text("正在加载更多...")
+                                        .font(.caption)
+                                        .foregroundStyle(theme.palette.onSurfaceVariant)
+                                    Spacer()
+                                }
+                            } else if let err = controller.referenceLoadMoreError, !err.isEmpty {
+                                Button {
+                                    Task { await controller.loadMoreReferences() }
+                                } label: {
+                                    Text("\(err) · 点击重试")
+                                        .font(.caption)
+                                        .foregroundStyle(theme.palette.error)
+                                        .frame(maxWidth: .infinity, alignment: .center)
+                                }
+                            } else if controller.referenceHasMore {
+                                Button {
+                                    Task { await controller.loadMoreReferences() }
+                                } label: {
+                                    Text("加载更多")
+                                        .font(.caption)
+                                        .foregroundStyle(theme.palette.primary)
+                                        .frame(maxWidth: .infinity, alignment: .center)
+                                }
+                                .onAppear {
+                                    if !controller.referenceLoading && !controller.referenceLoadingMore {
+                                        Task { await controller.loadMoreReferences() }
+                                    }
+                                }
+                            } else if !options.isEmpty {
+                                let total = max(controller.referenceTotal, Int64(options.count))
+                                Text("已加载全部 \(total) 条")
+                                    .font(.caption2)
+                                    .foregroundStyle(theme.palette.onSurfaceVariant)
+                                    .frame(maxWidth: .infinity, alignment: .center)
                             }
                         }
                     }
@@ -120,6 +174,20 @@ struct AppRuntimeFormView: View {
                     }
                 }
                 .presentationDetents([.medium, .large])
+            }
+            .sheet(isPresented: Binding(
+                get: { activeInvoiceField != nil },
+                set: { if !$0 { activeInvoiceField = nil } }
+            )) {
+                if let target = activeInvoiceField {
+                    InvoicePickerSheetView(
+                        controller: controller,
+                        fieldId: target.fieldId,
+                        title: target.label
+                    ) {
+                        activeInvoiceField = nil
+                    }
+                }
             }
         }
     }
@@ -281,6 +349,32 @@ struct AppRuntimeFormView: View {
                             }
                             .font(.caption.weight(.medium))
                             .foregroundStyle(theme.palette.primary)
+                        }
+                    }
+
+                case "field.invoice":
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(displayLabel).font(.caption).foregroundStyle(theme.palette.onSurfaceVariant)
+                            Text(value.isEmpty ? "点击从票夹选择或上传报销发票" : value)
+                                .font(.subheadline.weight(value.isEmpty ? .regular : .medium))
+                                .foregroundStyle(value.isEmpty ? theme.palette.onSurfaceVariant : theme.palette.onSurface)
+                        }
+                        Spacer()
+                        if writable && controller.hasInvoiceAccess {
+                            HStack(spacing: 8) {
+                                if !value.isEmpty {
+                                    Button("清除", role: .destructive) {
+                                        controller.clearInvoiceFieldSelection(fieldId: fieldId)
+                                    }
+                                    .font(.caption)
+                                }
+                                Button(value.isEmpty ? "选票" : "修改") {
+                                    activeInvoiceField = (fieldId, item.label)
+                                }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(theme.palette.primary)
+                            }
                         }
                     }
 

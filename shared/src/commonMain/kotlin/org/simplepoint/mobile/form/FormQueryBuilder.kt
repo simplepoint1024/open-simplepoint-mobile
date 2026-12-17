@@ -9,8 +9,9 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 object FormQueryBuilder {
 
-    val ALLOWED_PAGE_SIZES: Set<Int> = setOf(50, 100, 200, 500)
+    val ALLOWED_PAGE_SIZES: Set<Int> = setOf(20, 50, 100, 200, 500)
     const val DEFAULT_PAGE_SIZE: Int = 50
+    const val MOBILE_DEFAULT_PAGE_SIZE: Int = 20
 
     fun normalizePageSize(requested: Int): Int =
         if (requested in ALLOWED_PAGE_SIZES) requested else DEFAULT_PAGE_SIZE

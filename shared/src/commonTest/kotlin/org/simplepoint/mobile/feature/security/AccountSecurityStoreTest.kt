@@ -232,6 +232,80 @@ class AccountSecurityStoreTest {
 
         val linkUrl = store.requestExternalLinkUrl(discovery, "google").getOrThrow()
         assertEquals("https://auth.acme.example.test/account/external-identities/handoff?ticket=t-123", linkUrl)
-        assertEquals("https://auth.acme.example.test/account/2fa", store.buildTwoFactorSetupUrl(discovery))
+    }
+
+    @Test
+    fun nativeTwoFactorLifecycleStatusSetupConfirmAndDisable() = runTest {
+        var enabledOnServer = false
+        val engine = MockEngine { request ->
+            val path = request.url.encodedPath
+            val jsonHeaders = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+            assertNull(request.headers["X-Tenant-Id"], "2FA endpoints must not require X-Tenant-Id")
+            when {
+                path == "/common/users/me/2fa/status" && request.method == HttpMethod.Get -> respond(
+                    content = """{"twoFactorEnabled":$enabledOnServer,"twoFactorEnforced":false,"twoFactorSetupRequired":false,"pending":false}""",
+                    status = HttpStatusCode.OK,
+                    headers = jsonHeaders
+                )
+                path == "/common/users/me/2fa/setup" && request.method == HttpMethod.Post -> respond(
+                    content = """{"secret":"JBSWY3DPEHPK3PXP","otpauthUrl":"otpauth://totp/SimplePoint:alice?secret=JBSWY3DPEHPK3PXP&issuer=SimplePoint","expiresInSeconds":300}""",
+                    status = HttpStatusCode.OK,
+                    headers = jsonHeaders
+                )
+                path == "/common/users/me/2fa/confirm" && request.method == HttpMethod.Post -> {
+                    enabledOnServer = true
+                    respond(
+                        content = """{"twoFactorEnabled":true,"requiresRelogin":false}""",
+                        status = HttpStatusCode.OK,
+                        headers = jsonHeaders
+                    )
+                }
+                path == "/common/users/me/2fa/disable" && request.method == HttpMethod.Post -> {
+                    enabledOnServer = false
+                    respond(
+                        content = """{"twoFactorEnabled":false,"twoFactorEnforced":false,"twoFactorSetupRequired":false,"pending":false}""",
+                        status = HttpStatusCode.OK,
+                        headers = jsonHeaders
+                    )
+                }
+                else -> respond(content = """{"code":"NOT_FOUND"}""", status = HttpStatusCode.NotFound, headers = jsonHeaders)
+            }
+        }
+        val tokenStore = InMemorySecureTokenStore().apply {
+            write(
+                AuthSessionTokens(
+                    serverId = discovery.serverId,
+                    accessToken = "tok-2fa",
+                    refreshToken = "ref-2fa",
+                    idToken = null,
+                    expiresAtEpochMs = Long.MAX_VALUE / 2
+                )
+            )
+        }
+        val http = HttpClient(engine)
+        val auth = OAuth2PkceCoordinator(httpClient = http, tokenStore = tokenStore)
+        val api = SimplePointHttpClient(httpClient = http, authCoordinator = auth)
+        val store = AccountSecurityStore(api)
+
+        val initial = store.loadTwoFactorStatus(discovery).getOrThrow()
+        assertFalse(initial.twoFactorEnabled)
+        assertFalse(store.state.value.twoFactorEnabled)
+
+        val challenge = store.startTwoFactorSetup(discovery).getOrThrow()
+        assertEquals("JBSWY3DPEHPK3PXP", challenge.secret)
+        assertTrue(store.state.value.twoFactorPending)
+
+        assertTrue(store.confirmTwoFactorSetup(discovery, "12").isFailure)
+        val confirmed = store.confirmTwoFactorSetup(discovery, "123456").getOrThrow()
+        assertTrue(confirmed.twoFactorEnabled)
+        assertTrue(store.state.value.twoFactorEnabled)
+        assertNull(store.state.value.twoFactorSetupChallenge)
+
+        assertTrue(store.disableTwoFactor(discovery, "", "123456").isFailure)
+        assertTrue(store.disableTwoFactor(discovery, "pass", "12").isFailure)
+        val disabled = store.disableTwoFactor(discovery, "my-password", "654321").getOrThrow()
+        assertFalse(disabled.twoFactorEnabled)
+        assertFalse(store.state.value.twoFactorEnabled)
+        assertEquals("two_factor_disabled", store.state.value.statusMessage)
     }
 }

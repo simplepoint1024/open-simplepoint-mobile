@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 #if canImport(Contacts)
 import Contacts
 #endif
@@ -293,19 +296,25 @@ struct ContactsView: View {
                         // Feishu 4-Action Quick Strip
                         HStack(spacing: 0) {
                             quickActionTile(icon: "phone.fill", label: "拨打电话", tint: .blue, enabled: member.phoneVisible && member.phone != nil) {
+                                #if canImport(UIKit)
                                 if let phone = member.phone, let url = URL(string: "tel:\(phone)") {
                                     UIApplication.shared.open(url)
                                 }
+                                #endif
                             }
                             quickActionTile(icon: "message.fill", label: "发短信", tint: .green, enabled: member.phoneVisible && member.phone != nil) {
+                                #if canImport(UIKit)
                                 if let phone = member.phone, let url = URL(string: "sms:\(phone)") {
                                     UIApplication.shared.open(url)
                                 }
+                                #endif
                             }
                             quickActionTile(icon: "envelope.fill", label: "发邮件", tint: .indigo, enabled: member.emailVisible && member.email != nil) {
+                                #if canImport(UIKit)
                                 if let email = member.email, let url = URL(string: "mailto:\(email)") {
                                     UIApplication.shared.open(url)
                                 }
+                                #endif
                             }
                             quickActionTile(
                                 icon: "person.crop.circle.badge.plus",

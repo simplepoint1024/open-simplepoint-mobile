@@ -139,7 +139,7 @@ class OAuth2PkceCoordinator(
         }
         val returnedState = parsed.parameters["state"]
         if (returnedState != pending.state) {
-            return Result.failure(SecurityException("OAuth state 校验失败，已拒绝本次登录"))
+            return Result.failure(IllegalStateException("OAuth state 校验失败，已拒绝本次登录"))
         }
         val code = parsed.parameters["code"]
         if (code.isNullOrBlank()) {

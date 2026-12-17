@@ -223,6 +223,7 @@ private struct AccountSecuritySheetView: View {
     @Environment(\.spTheme) private var theme
     @ObservedObject var controller: MobileAppController
     let onClose: () -> Void
+    @State private var showTwoFactorSettings = false
 
     var body: some View {
         NavigationStack {
@@ -284,7 +285,7 @@ private struct AccountSecuritySheetView: View {
                                 Text("两步认证（2FA）")
                                     .font(.subheadline.weight(.medium))
                                     .foregroundStyle(theme.palette.onSurface)
-                                Text("在安全浏览器中管理 TOTP 验证器")
+                                Text("在应用内绑定和管理 TOTP 身份验证器")
                                     .font(.caption2)
                                     .foregroundStyle(theme.palette.onSurfaceVariant)
                             }
@@ -293,11 +294,12 @@ private struct AccountSecuritySheetView: View {
                                 label: controller.twoFactorEnabled ? "已开启" : "未开启",
                                 tone: controller.twoFactorEnabled ? .success : .warning
                             )
-                            if let url = controller.twoFactorSetupUrl() {
-                                Link("管理", destination: url)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(theme.palette.primary)
+                            Button("管理") {
+                                controller.clearAccountSecurityMessages()
+                                showTwoFactorSettings = true
                             }
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(theme.palette.primary)
                         }
                     }
                     ForEach(controller.externalIdentities) { provider in
@@ -344,6 +346,11 @@ private struct AccountSecuritySheetView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("返回", action: onClose)
+                }
+            }
+            .sheet(isPresented: $showTwoFactorSettings) {
+                TwoFactorSettingsView(controller: controller) {
+                    showTwoFactorSettings = false
                 }
             }
         }

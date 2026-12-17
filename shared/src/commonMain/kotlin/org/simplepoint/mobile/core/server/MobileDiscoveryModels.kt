@@ -131,6 +131,7 @@ data class MobileEndpointCatalog(
     val attendance: String = "/common/attendance",
     val contacts: String = "/common/contacts",
     val portal: String = "/common/portal",
+    val invoice: String = "/common/invoice",
     val workflowPending: String,
     val workflowCompleted: String,
     val analytics: String,
@@ -152,6 +153,7 @@ data class MobileServerCapabilities(
     val attendance: Boolean,
     val contacts: Boolean = false,
     val portal: Boolean = false,
+    val invoice: Boolean = true,
     val accountSecurity: Boolean = true,
     val qrLogin: Boolean = true
 )

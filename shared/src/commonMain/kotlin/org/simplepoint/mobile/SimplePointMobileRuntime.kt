@@ -4,6 +4,8 @@ import io.ktor.client.HttpClient
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.datetime.Clock
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -30,6 +32,7 @@ import org.simplepoint.mobile.core.push.PushDeviceRegistrationStatus
 import org.simplepoint.mobile.core.push.PushRegistrationMode
 import org.simplepoint.mobile.core.push.RegisterDeviceRequest
 import org.simplepoint.mobile.core.push.SseConnectionState
+import org.simplepoint.mobile.core.security.AppLockController
 import org.simplepoint.mobile.core.server.InMemoryServerProfileStore
 import org.simplepoint.mobile.core.server.MobileAppReleaseMetadata
 import org.simplepoint.mobile.core.server.MobileReleaseUpdateCheckResponse
@@ -41,6 +44,7 @@ import org.simplepoint.mobile.feature.analytics.AnalyticsStore
 import org.simplepoint.mobile.feature.app.AppFormRuntimeStore
 import org.simplepoint.mobile.feature.attendance.AttendanceStore
 import org.simplepoint.mobile.feature.contacts.ContactsStore
+import org.simplepoint.mobile.feature.invoice.InvoiceStore
 import org.simplepoint.mobile.feature.personal.PersonalHomeStore
 import org.simplepoint.mobile.feature.portal.PortalStore
 import org.simplepoint.mobile.feature.profile.CurrentUserProfileView
@@ -152,6 +156,7 @@ class SimplePointMobileRuntime(
     val analytics = AnalyticsStore(api)
     val attendance = AttendanceStore(api, clock)
     val contacts = ContactsStore(api)
+    val invoice = InvoiceStore(api)
     val userProfile = UserProfileStore(api)
     val accountSecurity = AccountSecurityStore(api)
     val globalSearch = GlobalSearchEngine(api)
@@ -163,33 +168,84 @@ class SimplePointMobileRuntime(
     private val _sessionRestoring = MutableStateFlow(true)
     val sessionRestoring: StateFlow<Boolean> = _sessionRestoring.asStateFlow()
 
+    val appLock = AppLockController()
+
     private var pendingAuth: PendingAuthorizationRequest? = null
 
+    init {
+        appLock.beginColdLaunch(
+            hasSavedServer = serverProfiles.state.value.activeDiscovery != null,
+            lockEnabled = _biometricLockEnabled.value
+        )
+    }
+
     /**
-     * Attempts to restore the last active server session from secure storage on app cold launch.
-     * Proactively slides the rotating refresh token when expired/near-expiry while never signing
-     * the user out on transient offline/network failures.
+     * Phase 1 of cold launch: synchronously/locally checks persisted tokens for the active server
+     * without waiting on any network I/O, and immediately finalizes the [appLock] cold-launch gate
+     * so protected sessions transition straight to the biometric/PIN shield with zero interactive gap.
      */
-    suspend fun restoreSessionOnLaunch(): Boolean {
+    suspend fun restoreLocalSessionOnLaunch(): Boolean {
+        if (appLock.state.value.coldLaunchResolved &&
+            auth.sessionState.value is org.simplepoint.mobile.core.auth.AuthSessionState.Authenticated
+        ) {
+            _sessionRestoring.value = false
+            return true
+        }
         _sessionRestoring.value = true
         return try {
-            val cachedDiscovery = serverProfiles.state.value.activeDiscovery ?: return false
-            val discovery = refreshDiscoveryIfReachable(cachedDiscovery)
-            val restored = auth.restoreSession(discovery.serverId) ?: return false
-            // Proactively rotate nearing-expiry/expired tokens so sliding sessions stay alive.
-            runCatching { auth.refreshIfNeeded(discovery) }
-            if (auth.sessionState.value is org.simplepoint.mobile.core.auth.AuthSessionState.Authenticated) {
-                bootstrapActiveServer(
-                    preferredTenantId = serverProfiles.getLastTenantId(discovery.serverId),
-                    preferredRoleId = serverProfiles.getLastRoleId(discovery.serverId)
+            val cachedDiscovery = serverProfiles.state.value.activeDiscovery
+            if (cachedDiscovery == null) {
+                appLock.completeColdLaunchSessionRestore(
+                    restoredAuthenticated = false,
+                    lockEnabled = _biometricLockEnabled.value
                 )
-                restored.accessToken.isNotBlank()
-            } else {
-                false
+                return false
             }
+            val restored = auth.restoreSession(cachedDiscovery.serverId)
+            val authenticated = restored != null && restored.accessToken.isNotBlank()
+            appLock.completeColdLaunchSessionRestore(
+                restoredAuthenticated = authenticated,
+                lockEnabled = _biometricLockEnabled.value
+            )
+            authenticated
         } finally {
             _sessionRestoring.value = false
         }
+    }
+
+    /**
+     * Phase 2 of cold launch: refreshes discovery, proactively slides rotating refresh tokens, and
+     * hydrates workspace data in the background while never blocking the app-lock gate.
+     */
+    suspend fun hydrateActiveSessionAfterLaunch(): Boolean {
+        val cachedDiscovery = serverProfiles.state.value.activeDiscovery ?: return false
+        if (auth.sessionState.value !is org.simplepoint.mobile.core.auth.AuthSessionState.Authenticated) {
+            return false
+        }
+        val discovery = refreshDiscoveryIfReachable(cachedDiscovery)
+        runCatching { auth.refreshIfNeeded(discovery) }
+        return if (auth.sessionState.value is org.simplepoint.mobile.core.auth.AuthSessionState.Authenticated) {
+            bootstrapActiveServer(
+                preferredTenantId = serverProfiles.getLastTenantId(discovery.serverId),
+                preferredRoleId = serverProfiles.getLastRoleId(discovery.serverId)
+            )
+            true
+        } else {
+            appLock.onLoggedOut()
+            false
+        }
+    }
+
+    /**
+     * Attempts to restore the last active server session from secure storage on app cold launch.
+     * Finalizes the local session and app-lock gate immediately before running network hydration.
+     */
+    suspend fun restoreSessionOnLaunch(): Boolean {
+        val restored = restoreLocalSessionOnLaunch()
+        if (!restored) {
+            return false
+        }
+        return hydrateActiveSessionAfterLaunch()
     }
 
     /**
@@ -434,6 +490,7 @@ class SimplePointMobileRuntime(
             return Result.failure(tokenResult.exceptionOrNull()!!)
         }
         pendingAuth = null
+        appLock.onInteractiveLoginCompleted()
         bootstrapActiveServer()
         return Result.success(Unit)
     }
@@ -491,46 +548,58 @@ class SimplePointMobileRuntime(
             offlineCache.savePublishedApps(serverId, tenantId, workspace.state.value.publishedAppEntries)
         }
 
-        val personalOk = personal.refresh(discovery, ctx)
-        if (personalOk) {
-            personal.state.value.overview?.let { overview ->
-                offlineCache.savePersonalOverview(serverId, tenantId, overview)
+        supervisorScope {
+            launch {
+                val personalOk = runCatching { personal.refresh(discovery, ctx) }.getOrDefault(false)
+                if (personalOk) {
+                    personal.state.value.overview?.let { overview ->
+                        offlineCache.savePersonalOverview(serverId, tenantId, overview)
+                    }
+                }
             }
-        }
-        if (discovery.capabilities.portal || discovery.endpoints.portal.isNotBlank()) {
-            runCatching { portal.loadActivePortal(discovery, ctx) }
-        }
-        if (discovery.capabilities.workflow) {
-            workflow.loadTab(discovery, ctx, WorkflowListTab.PENDING)
-        }
-        if (workspace.state.value.hasAnalyticsAccess) {
-            analytics.loadDashboards(discovery, ctx)
-        }
-        if (discovery.capabilities.attendance) {
-            attendance.loadToday(discovery, ctx)
-        }
-        if (discovery.capabilities.contacts &&
-            ctx.scopeType != org.simplepoint.mobile.core.auth.WorkspaceScopeType.PLATFORM &&
-            ctx.scopeType != org.simplepoint.mobile.core.auth.WorkspaceScopeType.SYSTEM
-        ) {
-            contacts.loadInitial(discovery, ctx)
-            if (contacts.state.value.favorites.isNotEmpty()) {
-                offlineCache.saveFavoriteContacts(serverId, tenantId, contacts.state.value.favorites)
+            if (discovery.capabilities.portal || discovery.endpoints.portal.isNotBlank()) {
+                launch { runCatching { portal.loadActivePortal(discovery, ctx) } }
             }
-        }
-        runCatching { loadCurrentUserProfile(includeOrganization = true) }
-        runCatching {
-            val knownTwoFactor = userProfile.state.value.profile?.twoFactorEnabled
-            accountSecurity.loadTwoFactorStatus(discovery, knownTwoFactorEnabled = knownTwoFactor)
-        }
-        runCatching { checkForAppUpdate(manual = false) }
-        runCatching {
-            val bootTokens = workspace.state.value.roles.map { it.displayName }
-            api.ensureI18nMessages(discovery, MessageCatalog.inferNamespaces(bootTokens))
-            workspace.relocalizeRoutes(activeLocale.value)
-        }
-        if (discovery.capabilities.accountSecurity) {
-            runCatching { accountSecurity.loadSessions(discovery, silent = true) }
+            if (discovery.capabilities.workflow) {
+                launch { runCatching { workflow.loadTab(discovery, ctx, WorkflowListTab.PENDING) } }
+            }
+            if (workspace.state.value.hasAnalyticsAccess) {
+                launch { runCatching { analytics.loadDashboards(discovery, ctx) } }
+            }
+            if (discovery.capabilities.attendance) {
+                launch { runCatching { attendance.loadToday(discovery, ctx) } }
+            }
+            if (discovery.capabilities.contacts &&
+                ctx.scopeType != org.simplepoint.mobile.core.auth.WorkspaceScopeType.PLATFORM &&
+                ctx.scopeType != org.simplepoint.mobile.core.auth.WorkspaceScopeType.SYSTEM
+            ) {
+                launch {
+                    runCatching {
+                        contacts.loadInitial(discovery, ctx)
+                        if (contacts.state.value.favorites.isNotEmpty()) {
+                            offlineCache.saveFavoriteContacts(serverId, tenantId, contacts.state.value.favorites)
+                        }
+                    }
+                }
+            }
+            launch {
+                runCatching { loadCurrentUserProfile(includeOrganization = true) }
+                runCatching {
+                    val knownTwoFactor = userProfile.state.value.profile?.twoFactorEnabled
+                    accountSecurity.loadTwoFactorStatus(discovery, knownTwoFactorEnabled = knownTwoFactor)
+                }
+            }
+            launch { runCatching { checkForAppUpdate(manual = false) } }
+            launch {
+                runCatching {
+                    val bootTokens = workspace.state.value.roles.map { it.displayName }
+                    api.ensureI18nMessages(discovery, MessageCatalog.inferNamespaces(bootTokens))
+                    workspace.relocalizeRoutes(activeLocale.value)
+                }
+            }
+            if (discovery.capabilities.accountSecurity) {
+                launch { runCatching { accountSecurity.loadSessions(discovery, silent = true) } }
+            }
         }
     }
 
@@ -595,6 +664,7 @@ class SimplePointMobileRuntime(
     fun setBiometricLockEnabled(enabled: Boolean) {
         serverProfiles.setBiometricLockEnabled(enabled)
         _biometricLockEnabled.value = enabled
+        appLock.onLockSettingChanged(enabled)
     }
 
     /** Updates biometric lock background timeout in minutes (0 = immediately on background). */
@@ -802,6 +872,7 @@ class SimplePointMobileRuntime(
         lastAutoUpdateServerId = null
         lastAutoUpdateCheckEpochMs = 0L
         workspace.resetForServerSwitch()
+        appLock.onLoggedOut()
     }
 
     /** Routes a sanitized push notification click across servers and tenants safely. */
@@ -885,6 +956,7 @@ class SimplePointMobileRuntime(
         analytics.clearForScopeChange()
         attendance.clearForScopeChange()
         contacts.clearForScopeChange()
+        invoice.clearForScopeChange()
         userProfile.clearForTenantChange()
         globalSearch.clear()
         _pinnedAppPaths.value = emptyList()

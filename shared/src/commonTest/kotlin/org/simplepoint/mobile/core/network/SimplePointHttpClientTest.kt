@@ -212,7 +212,7 @@ class SimplePointHttpClientTest {
                         headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
                     )
                 }
-                req.url.encodedPath == "/common/i18n/conflict-test" -> {
+                req.url.encodedPath == "/common/i18n/messages/mapping" -> {
                     respond(
                         content = """{"code":"OPTIMISTIC_LOCK","messageKey":"error.conflict","message":"Row version mismatch","requestId":"req-99"}""",
                         status = HttpStatusCode.Conflict,
@@ -247,7 +247,7 @@ class SimplePointHttpClientTest {
 
         // Error envelope translates strictly by messageKey while preserving diagnostic code & requestId
         val conflictEx = assertFailsWith<SimplePointApiException> {
-            api.get(discovery, "/common/i18n/conflict-test", PingPayload.serializer())
+            api.get(discovery, "/common/i18n/messages/mapping", PingPayload.serializer())
         }
         assertEquals(409, conflictEx.statusCode)
         assertEquals("OPTIMISTIC_LOCK", conflictEx.code)
