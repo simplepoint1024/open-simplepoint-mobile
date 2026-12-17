@@ -52,7 +52,7 @@ jobs:
 
   ios-build:
     name: iOS KMP Framework & SwiftUI App Build
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -66,7 +66,7 @@ jobs:
       - name: Print Xcode version & install XcodeGen
         run: |
           xcodebuild -version
-          brew install xcodegen
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
 
       - name: Generate iOS build version xcconfig
         run: ./iosApp/scripts/generate-build-version.sh
@@ -94,6 +94,7 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -configuration Debug \
             -derivedDataPath build/derived-sim \
+            ONLY_ACTIVE_ARCH=NO \
             ARCHS=arm64 \
             EXCLUDED_ARCHS=x86_64 \
             CODE_SIGNING_ALLOWED=NO \
