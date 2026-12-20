@@ -16,6 +16,9 @@ data class ApiErrorEnvelope(
     val code: String? = null,
     val messageKey: String? = null,
     val message: String? = null,
+    val detail: String? = null,
+    val error: String? = null,
+    val errorDescription: String? = null,
     val fieldErrors: List<ApiFieldError> = emptyList(),
     val requestId: String? = null
 )
@@ -28,6 +31,7 @@ class SimplePointApiException(
     val userMessage: String,
     val fieldErrors: List<ApiFieldError> = emptyList(),
     val requestId: String? = null,
+    val isNetworkError: Boolean = false,
     cause: Throwable? = null
 ) : Exception(userMessage, cause)
 

@@ -65,8 +65,11 @@ import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import org.simplepoint.mobile.android.i18n.LocalMessageCatalog
 import org.simplepoint.mobile.android.i18n.LocalMobileStrings
 import org.simplepoint.mobile.android.theme.LocalSimplePointTheme
+import org.simplepoint.mobile.core.network.MobileErrorContext
+import org.simplepoint.mobile.core.network.MobileErrorFormatter
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -83,6 +86,7 @@ fun QrScannerDialog(
 ) {
     val sp = LocalSimplePointTheme.current
     val tr = LocalMobileStrings.current
+    val catalog = LocalMessageCatalog.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var torchEnabled by remember { mutableStateOf(false) }
@@ -166,7 +170,11 @@ fun QrScannerDialog(
                                 )
                                 cameraError = null
                             }.onFailure { ex ->
-                                cameraError = ex.message ?: "无法启动相机预览"
+                                cameraError = MobileErrorFormatter.format(
+                                    throwable = ex,
+                                    catalog = catalog,
+                                    context = MobileErrorContext.CAMERA
+                                )
                             }
                         },
                         ContextCompat.getMainExecutor(ctx)

@@ -1,3 +1,4 @@
+import AuthenticationServices
 import Foundation
 import LocalAuthentication
 import SwiftUI
@@ -627,6 +628,17 @@ final class MobileAppController: ObservableObject {
     @Published var invoiceShares: [InvoiceShareGrantRowItem] = []
     @Published var invoiceSharesLoading: Bool = false
     @Published var invoicePreviewLoading: Bool = false
+
+    // Global Search (1:1 parity with Android GlobalSearchOverlay)
+    @Published var globalSearchQuery: String = ""
+    @Published var globalSearchLoading: Bool = false
+    @Published var globalSearchApps: [PublishedAppItem] = []
+    @Published var globalSearchMembers: [ContactMemberItem] = []
+    @Published var globalSearchExternalContacts: [ContactExternalItem] = []
+    @Published var globalSearchWorkflowTasks: [WorkflowTaskItem] = []
+    @Published var globalSearchWorkflowInstances: [WorkflowInstanceItem] = []
+    @Published var globalSearchTodos: [PersonalTodoItem] = []
+    @Published var globalSearchError: String?
     @Published var invoicePreview: InvoicePreviewItem?
     @Published var invoicePreviewError: String?
     @Published var invoiceTraceLoading: Bool = false
@@ -944,14 +956,134 @@ final class MobileAppController: ObservableObject {
     }
 
     func handleIncomingUniversalOrSchemeUrl(_ url: URL) async {
+        await handleScannedQrPayload(
+            url.absoluteString,
+            onOpenAnalytics: { _ in },
+            onOpenAttendance: {},
+            onOpenInvoiceWallet: {},
+            onPlainValue: { _ in }
+        )
+    }
+
+    func extractServerUrl(from rawPayload: String) -> String? {
         #if canImport(SimplePointShared)
-        let action = MobileQrRouter.shared.parse(rawPayload: url.absoluteString)
-        if let qrLogin = action as? MobileQrActionQrLogin {
-            await scanQrLoginTicket(qrLogin.ticket)
+        return MobileQrRouter.shared.extractServerUrl(rawPayload: rawPayload)
+        #else
+        let trimmed = rawPayload.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (trimmed.hasPrefix("https://") || trimmed.hasPrefix("http://")) ? trimmed : nil
+        #endif
+    }
+
+    func runGlobalSearch(_ query: String) async {
+        globalSearchQuery = query
+        #if canImport(SimplePointShared)
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            runtime.globalSearch.clear()
+            syncAllSnapshotsFromKmp()
             return
         }
-        if let serverUrl = MobileQrRouter.shared.extractServerUrl(rawPayload: url.absoluteString) {
-            await connectServer(rawUrl: serverUrl)
+        globalSearchLoading = true
+        try? await runtime.runGlobalSearch(query: trimmed)
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func clearGlobalSearch() {
+        globalSearchQuery = ""
+        globalSearchLoading = false
+        globalSearchApps = []
+        globalSearchMembers = []
+        globalSearchExternalContacts = []
+        globalSearchWorkflowTasks = []
+        globalSearchWorkflowInstances = []
+        globalSearchTodos = []
+        globalSearchError = nil
+        #if canImport(SimplePointShared)
+        runtime.globalSearch.clear()
+        #endif
+    }
+
+    func handleScannedQrPayload(
+        _ rawPayload: String,
+        onOpenAnalytics: (String?) -> Void,
+        onOpenAttendance: () -> Void,
+        onOpenInvoiceWallet: () -> Void,
+        onPlainValue: (String) -> Void
+    ) async {
+        let trimmed = rawPayload.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        #if canImport(SimplePointShared)
+        let parsed = MobileQrRouter.shared.parse(rawPayload: trimmed)
+        let effectiveAction: MobileQrAction
+        if parsed is MobileQrActionPlainValue,
+           let routeAction = MobileQrRouter.shared.parseRoutePath(pathOrUrl: trimmed),
+           !(routeAction is MobileQrActionPlainValue) {
+            effectiveAction = routeAction
+        } else {
+            effectiveAction = parsed
+        }
+
+        if let qrLogin = effectiveAction as? MobileQrActionQrLogin {
+            await scanQrLoginTicket(qrLogin.ticket)
+        } else if let connect = effectiveAction as? MobileQrActionConnectServer {
+            await connectServer(rawUrl: connect.serverUrl)
+        } else if let appPage = effectiveAction as? MobileQrActionOpenAppPage {
+            await openPublishedPageRecord(
+                applicationId: appPage.applicationId,
+                pageId: appPage.pageId,
+                recordId: appPage.recordId
+            )
+        } else if let wfTask = effectiveAction as? MobileQrActionOpenWorkflowTask {
+            if visibleTabs.contains(.workflow) {
+                activeTab = .workflow
+            }
+            await openWorkflowTaskById(wfTask.taskId)
+        } else if let wfInst = effectiveAction as? MobileQrActionOpenWorkflowInstance {
+            if visibleTabs.contains(.workflow) {
+                activeTab = .workflow
+            }
+            await openWorkflowInstanceById(wfInst.instanceId)
+        } else if let wfTab = effectiveAction as? MobileQrActionOpenWorkflowTab {
+            if visibleTabs.contains(.workflow) {
+                activeTab = .workflow
+                let target = WorkflowTabFilter(rawValue: wfTab.tab.uppercased()) ?? .pending
+                await loadWorkflowTab(target, keyword: nil)
+            }
+        } else if effectiveAction is MobileQrActionOpenAnalytics {
+            if hasAnalyticsAccess {
+                onOpenAnalytics(nil)
+            }
+        } else if let dash = effectiveAction as? MobileQrActionOpenAnalyticsDashboard {
+            onOpenAnalytics(dash.dashboardId)
+        } else if effectiveAction is MobileQrActionOpenAttendance {
+            if hasAttendanceAccess {
+                onOpenAttendance()
+            }
+        } else if effectiveAction is MobileQrActionOpenPortalView || effectiveAction is MobileQrActionOpenPersonalSection {
+            activeTab = .home
+        } else if let external = effectiveAction as? MobileQrActionOpenExternalUrl {
+            if let url = URL(string: external.url) {
+                openExternalUrlWithLockSuppression(url)
+            }
+        } else if let plain = effectiveAction as? MobileQrActionPlainValue {
+            if trimmed.localizedCaseInsensitiveContains("invoice") && hasInvoiceAccess {
+                onOpenInvoiceWallet()
+            } else if trimmed.localizedCaseInsensitiveContains("workflow") && visibleTabs.contains(.workflow) {
+                activeTab = .workflow
+            } else {
+                onPlainValue(plain.value)
+            }
+        } else {
+            onPlainValue(trimmed)
+        }
+        #else
+        if trimmed.localizedCaseInsensitiveContains("invoice") && hasInvoiceAccess {
+            onOpenInvoiceWallet()
+        } else if trimmed.localizedCaseInsensitiveContains("workflow") && visibleTabs.contains(.workflow) {
+            activeTab = .workflow
+        } else {
+            onPlainValue(trimmed)
         }
         #endif
     }
@@ -987,7 +1119,7 @@ final class MobileAppController: ObservableObject {
                 if isAuthenticated { showServerManager = false }
             }
         } catch {
-            onboardingError = error.localizedDescription
+            onboardingError = formatUserError(error, context: "SERVER_CONNECT")
         }
         #else
         onboardingError = "请先通过 Xcode 链接 SimplePointShared.xcframework 后连接服务器。"
@@ -1025,7 +1157,11 @@ final class MobileAppController: ObservableObject {
             showServerManager = false
             syncAllSnapshotsFromKmp()
         } catch {
-            onboardingError = error.localizedDescription
+            if isUserCancelledAuthError(error) {
+                onboardingError = nil
+            } else {
+                onboardingError = formatUserError(error, context: "LOGIN")
+            }
         }
         #else
         onboardingError = "需要 SimplePointShared.xcframework 以启动 PKCE 认证。"
@@ -1111,6 +1247,52 @@ final class MobileAppController: ObservableObject {
         #endif
     }
 
+    private func isUserCancelledAuthError(_ error: Error) -> Bool {
+        if let webAuthError = error as? ASWebAuthenticationSessionError,
+           webAuthError.code == .canceledLogin {
+            return true
+        }
+        if let urlError = error as? URLError, urlError.code == .cancelled {
+            return true
+        }
+        let nsError = error as NSError
+        return nsError.domain == ASWebAuthenticationSessionErrorDomain &&
+            nsError.code == ASWebAuthenticationSessionError.canceledLogin.rawValue
+    }
+
+    private func formatUserError(_ error: Error, context: String = "GENERAL") -> String {
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .notConnectedToInternet, .dataNotAllowed:
+                return "当前网络不可用，请检查 Wi-Fi 或移动数据连接后重试"
+            case .timedOut:
+                return "连接服务器超时，请检查网络状况后重试"
+            case .cannotFindHost, .dnsLookupFailed:
+                return "无法解析服务器地址，请检查当前网络或服务器域名"
+            case .cannotConnectToHost:
+                return "无法连接到服务器，服务可能正在维护或暂未开放，请稍后重试"
+            case .networkConnectionLost:
+                return "与服务器的连接意外中断，请检查网络稳定性后重试"
+            case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
+                 .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot:
+                return "安全连接证书校验失败，请联系管理员检查服务器证书"
+            case .appTransportSecurityRequiresSecureConnection:
+                return "系统已拦截不安全的明文 HTTP 连接，请改用 HTTPS 服务器地址"
+            default:
+                break
+            }
+        }
+        #if canImport(SimplePointShared)
+        return IosRuntimeBridge.shared.formatRawErrorMessage(
+            runtime: runtime,
+            rawMessage: error.localizedDescription,
+            contextName: context
+        )
+        #else
+        return "操作未能完成，请稍后重试"
+        #endif
+    }
+
     private static func currentIosDeviceName() -> String {
         #if canImport(UIKit)
         return UIDevice.current.name
@@ -1182,6 +1364,24 @@ final class MobileAppController: ObservableObject {
               let ctx = runtime.workspace.state.value.workspaceContext,
               let instance = runtime.workflow.state.value.instances.first(where: { $0.id == instanceId }) else { return }
         try? await runtime.workflow.openInstanceDetail(discovery: discovery, workspace: ctx, instance: instance)
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func openWorkflowTaskById(_ taskId: String) async {
+        #if canImport(SimplePointShared)
+        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
+              let ctx = runtime.workspace.state.value.workspaceContext else { return }
+        try? await runtime.workflow.openTaskById(discovery: discovery, workspace: ctx, taskId: taskId, locale: activeLocale)
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func openWorkflowInstanceById(_ instanceId: String) async {
+        #if canImport(SimplePointShared)
+        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
+              let ctx = runtime.workspace.state.value.workspaceContext else { return }
+        try? await runtime.workflow.openInstanceById(discovery: discovery, workspace: ctx, instanceId: instanceId, locale: activeLocale)
         syncAllSnapshotsFromKmp()
         #endif
     }
@@ -1360,6 +1560,24 @@ final class MobileAppController: ObservableObject {
         guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
               let ctx = runtime.workspace.state.value.workspaceContext else { return }
         try? await runtime.appRuntime.openPage(discovery: discovery, workspace: ctx, applicationId: applicationId, pageId: pageId)
+        syncAllSnapshotsFromKmp()
+        #endif
+    }
+
+    func openPublishedPageRecord(applicationId: String, pageId: String, recordId: String?) async {
+        #if canImport(SimplePointShared)
+        guard let discovery = runtime.serverProfiles.state.value.activeDiscovery,
+              let ctx = runtime.workspace.state.value.workspaceContext else { return }
+        try? await runtime.appRuntime.openPage(discovery: discovery, workspace: ctx, applicationId: applicationId, pageId: pageId)
+        if let recId = recordId, !recId.isEmpty {
+            try? await runtime.appRuntime.openRecord(
+                discovery: discovery,
+                workspace: ctx,
+                recordId: recId,
+                readOnly: true,
+                locale: activeLocale
+            )
+        }
         syncAllSnapshotsFromKmp()
         #endif
     }
@@ -1624,7 +1842,7 @@ final class MobileAppController: ObservableObject {
             #endif
         } catch {
             attendanceLocating = false
-            attendanceError = error.localizedDescription
+            attendanceError = formatUserError(error, context: "LOCATION")
         }
     }
 
@@ -1691,7 +1909,7 @@ final class MobileAppController: ObservableObject {
             syncAllSnapshotsFromKmp()
             #endif
         } catch {
-            appEditorError = error.localizedDescription
+            appEditorError = formatUserError(error, context: "LOCATION")
         }
     }
 
@@ -2133,8 +2351,8 @@ final class MobileAppController: ObservableObject {
 
         let authState = runtime.auth.sessionState.value
         isAuthenticated = authState is AuthSessionStateAuthenticated
-        if let expired = authState as? AuthSessionStateExpired {
-            sessionExpiredNotice = "登录凭证已过期（\(expired.reason)），请通过系统浏览器重新认证。"
+        if authState is AuthSessionStateExpired {
+            sessionExpiredNotice = "登录状态已失效，请重新登录"
         } else {
             sessionExpiredNotice = nil
         }
@@ -2774,6 +2992,74 @@ final class MobileAppController: ObservableObject {
                         claimantUserId: a.claimantUserId
                     )
                 }
+            )
+        }
+        let gs = runtime.globalSearch.state.value
+        globalSearchQuery = gs.query
+        globalSearchLoading = gs.loading
+        globalSearchError = gs.errorMessage
+        globalSearchApps = gs.apps.map { entry in
+            let parsed = IosRuntimeBridge.shared.parseAppAndPageIds(entry: entry)
+            return PublishedAppItem(
+                id: entry.id,
+                title: entry.title,
+                path: entry.path,
+                icon: entry.icon,
+                groupTitle: entry.groupTitle ?? "业务应用",
+                menuHierarchy: entry.menuHierarchy,
+                applicationId: parsed?.applicationId,
+                pageId: parsed?.pageId
+            )
+        }
+        globalSearchMembers = gs.members.map {
+            ContactMemberItem(
+                userId: $0.userId, name: $0.name, orgName: $0.orgName, jobTitle: $0.jobTitle,
+                employeeNo: $0.employeeNo, workLocation: $0.workLocation, phone: $0.phone,
+                phoneVisibility: $0.phoneVisibility.name, phoneVisible: $0.phoneVisible,
+                email: $0.email, emailVisibility: $0.emailVisibility.name, emailVisible: $0.emailVisible,
+                departmentLeader: $0.departmentLeader, isSelf: IosRuntimeBridge.shared.isSelfContactMember(member: $0), favorite: $0.favorite
+            )
+        }
+        globalSearchExternalContacts = gs.externalContacts.map {
+            ContactExternalItem(
+                id: $0.id, scopeType: $0.scopeType.name, name: $0.name, company: $0.company,
+                department: $0.department, jobTitle: $0.jobTitle, phone: $0.phone,
+                email: $0.email, groupName: $0.groupName, address: $0.address, remark: $0.remark,
+                favorite: $0.favorite, editable: $0.editable
+            )
+        }
+        globalSearchWorkflowTasks = gs.workflowTasks.map {
+            WorkflowTaskItem(
+                id: $0.id,
+                processInstanceId: $0.processInstanceId,
+                title: $0.instanceTitle ?? $0.name ?? $0.definitionName ?? $0.id,
+                subtitle: [$0.definitionName, $0.name].compactMap { $0 }.joined(separator: " · "),
+                businessKey: $0.businessKey,
+                timestamp: $0.completedAt ?? $0.createdAt,
+                claimable: $0.claimable,
+                actionable: $0.actionable
+            )
+        }
+        globalSearchWorkflowInstances = gs.workflowInstances.map {
+            WorkflowInstanceItem(
+                id: $0.id,
+                title: $0.title ?? $0.definitionName ?? $0.id,
+                definitionName: $0.definitionName ?? "",
+                status: $0.status,
+                startedAt: $0.startedAt
+            )
+        }
+        globalSearchTodos = gs.todos.map {
+            PersonalTodoItem(
+                id: $0.id,
+                version: $0.version?.int64Value,
+                title: $0.title,
+                content: $0.content,
+                priority: Int($0.priority),
+                status: $0.status,
+                source: $0.source,
+                dueAt: $0.dueAt,
+                linkPath: $0.linkPath
             )
         }
     }

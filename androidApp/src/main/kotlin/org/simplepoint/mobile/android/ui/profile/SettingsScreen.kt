@@ -745,7 +745,11 @@ fun SettingsScreen(
                                 color = sp.onSurfaceColor
                             )
                             val feedbackText = when {
-                                appUpdateFeedback == "up_to_date" -> "当前已是最新版本"
+                                appUpdateFeedback == "up_to_date" -> when {
+                                    tr.locale.startsWith("en", ignoreCase = true) -> "You are already on the latest version"
+                                    tr.locale.startsWith("ja", ignoreCase = true) -> "現在最新バージョンです"
+                                    else -> "当前已是最新版本"
+                                }
                                 appUpdateFeedback?.startsWith("error:") == true ->
                                     appUpdateFeedback.removePrefix("error:")
                                 availableAppUpdate != null ->

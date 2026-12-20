@@ -17,6 +17,7 @@ import org.simplepoint.mobile.core.auth.SecureTokenStore
 import org.simplepoint.mobile.core.cache.OfflineCacheStore
 import org.simplepoint.mobile.core.i18n.AppLanguageOption
 import org.simplepoint.mobile.core.i18n.MessageCatalog
+import org.simplepoint.mobile.core.network.MobileErrorContext
 import org.simplepoint.mobile.core.network.SimplePointApiException
 import org.simplepoint.mobile.core.network.SimplePointHttpClient
 import org.simplepoint.mobile.core.network.createPlatformHttpClient
@@ -82,10 +83,15 @@ class SimplePointMobileRuntime(
     private val effectiveStreamHttpClient: HttpClient =
         streamHttpClient ?: (httpClient ?: createPlatformStreamHttpClient())
 
+    private val _isNetworkOnline = MutableStateFlow(true)
+    val isNetworkOnline: StateFlow<Boolean> = _isNetworkOnline.asStateFlow()
+
     val discoveryClient = ServerDiscoveryClient(
         httpClient = effectiveHttpClient,
         currentAppVersion = appVersion,
-        allowInsecureHttp = allowInsecureHttp
+        allowInsecureHttp = allowInsecureHttp,
+        messageCatalog = messageCatalog,
+        isNetworkOnline = { _isNetworkOnline.value }
     )
     val serverProfiles = ServerProfileRepository(store = serverProfileStore, clock = clock)
     val offlineCache = OfflineCacheStore(repository = serverProfiles, clock = clock)
@@ -114,9 +120,6 @@ class SimplePointMobileRuntime(
     private val _pinnedAppPaths = MutableStateFlow<List<String>>(emptyList())
     val pinnedAppPaths: StateFlow<List<String>> = _pinnedAppPaths.asStateFlow()
 
-    private val _isNetworkOnline = MutableStateFlow(true)
-    val isNetworkOnline: StateFlow<Boolean> = _isNetworkOnline.asStateFlow()
-
     private val _availableAppUpdate = MutableStateFlow<MobileAppReleaseMetadata?>(null)
     val availableAppUpdate: StateFlow<MobileAppReleaseMetadata?> = _availableAppUpdate.asStateFlow()
 
@@ -138,7 +141,9 @@ class SimplePointMobileRuntime(
         clock = clock,
         platformTag = platformTag,
         appVersion = appVersion,
-        deviceName = deviceName
+        deviceName = deviceName,
+        messageCatalog = messageCatalog,
+        isNetworkOnline = { _isNetworkOnline.value }
     )
     val api = SimplePointHttpClient(
         httpClient = effectiveHttpClient,
@@ -147,8 +152,21 @@ class SimplePointMobileRuntime(
         platformTag = platformTag,
         appVersion = appVersion,
         deviceName = deviceName,
-        streamHttpClient = effectiveStreamHttpClient
+        streamHttpClient = effectiveStreamHttpClient,
+        isNetworkOnline = { _isNetworkOnline.value }
     )
+
+    /** Converts any runtime or network exception into a concise, localized user-facing message. */
+    fun formatError(
+        throwable: Throwable?,
+        context: MobileErrorContext = MobileErrorContext.GENERAL
+    ): String = api.formatError(throwable, context)
+
+    /** Sanitizes a raw diagnostic/platform error string into a concise, localized user-facing message. */
+    fun formatRawError(
+        raw: String?,
+        context: MobileErrorContext = MobileErrorContext.GENERAL
+    ): String = api.formatRawError(raw, context)
     val workspace = WorkspaceStore(api)
     val personal = PersonalHomeStore(api)
     val portal = PortalStore(api)
@@ -356,7 +374,7 @@ class SimplePointMobileRuntime(
             }
             Result.success(resolved)
         } catch (ex: Exception) {
-            val msg = (ex as? SimplePointApiException)?.userMessage ?: ex.message ?: "检查更新失败"
+            val msg = formatError(ex, MobileErrorContext.UPDATE_CHECK)
             if (manual) {
                 _appUpdateFeedback.value = "error:$msg"
             }
@@ -806,7 +824,7 @@ class SimplePointMobileRuntime(
                     mode = PushRegistrationMode.FAILED,
                     channel = channel,
                     deviceId = deviceId,
-                    detailMessage = ex.message ?: "推送设备注册失败",
+                    detailMessage = formatError(ex, MobileErrorContext.GENERAL),
                     lastSyncedEpochMs = clock.now().toEpochMilliseconds()
                 )
             )

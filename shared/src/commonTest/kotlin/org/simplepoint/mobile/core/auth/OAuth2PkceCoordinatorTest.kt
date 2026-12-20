@@ -107,7 +107,7 @@ class OAuth2PkceCoordinatorTest {
         assertEquals(pending.pkce.challenge, parsed.parameters["code_challenge"])
         assertEquals(pending.state, parsed.parameters["state"])
 
-        // Mismatched state MUST fail with IllegalStateException (KMP-portable security rejection)
+        // Mismatched state MUST fail with IllegalStateException and user-friendly message (no developer jargon)
         val badState = coordinator.completeAuthorization(
             discovery,
             pending,
@@ -115,7 +115,8 @@ class OAuth2PkceCoordinatorTest {
         )
         assertTrue(badState.isFailure)
         val badStateError = assertIs<IllegalStateException>(badState.exceptionOrNull())
-        assertTrue(badStateError.message.orEmpty().contains("state"))
+        assertTrue(badStateError.message.orEmpty().contains("安全校验"))
+        assertTrue(!badStateError.message.orEmpty().contains("OAuth state"))
 
         // Valid callback exchanges code + verifier and persists into vault
         val ok = coordinator.completeAuthorization(

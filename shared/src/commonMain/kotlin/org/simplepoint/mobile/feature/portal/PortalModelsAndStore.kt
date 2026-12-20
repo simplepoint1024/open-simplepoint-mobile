@@ -17,6 +17,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.simplepoint.mobile.core.auth.TenantWorkspaceContext
+import org.simplepoint.mobile.core.network.MobileErrorContext
 import org.simplepoint.mobile.core.network.SimplePointHttpClient
 import org.simplepoint.mobile.core.server.MobileDiscoveryDocument
 import org.simplepoint.mobile.feature.analytics.AnalyticsDashboardEvaluation
@@ -568,7 +569,7 @@ class PortalStore(
             _state.value = _state.value.copy(
                 loading = false,
                 switching = false,
-                errorMessage = ex.message
+                errorMessage = api.formatError(ex, MobileErrorContext.LOAD)
             )
             false
         }
@@ -607,7 +608,7 @@ class PortalStore(
             Result.success(bundle)
         } catch (ex: Exception) {
             if (reqSeq == seq) {
-                _state.value = _state.value.copy(switching = false, errorMessage = ex.message)
+                _state.value = _state.value.copy(switching = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
             }
             Result.failure(ex)
         }
@@ -646,7 +647,7 @@ class PortalStore(
             Result.success(updated)
         } catch (ex: Exception) {
             if (reqSeq == seq) {
-                _state.value = _state.value.copy(switching = false, errorMessage = ex.message)
+                _state.value = _state.value.copy(switching = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
             }
             Result.failure(ex)
         }
@@ -682,7 +683,7 @@ class PortalStore(
             loadActivePortal(discovery, workspace, portalId)
             Result.success(Unit)
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(savingOverlay = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(savingOverlay = false, errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT))
             Result.failure(ex)
         }
     }
@@ -703,7 +704,7 @@ class PortalStore(
             loadActivePortal(discovery, workspace, portalId)
             Result.success(Unit)
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(savingOverlay = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(savingOverlay = false, errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT))
             Result.failure(ex)
         }
     }
@@ -751,7 +752,7 @@ class PortalStore(
                         }
                     }
                     result.onSuccess { analyticsMap[widget.instanceId] = it }
-                        .onFailure { err -> analyticsErrors[widget.instanceId] = err.message ?: "无法加载驾驶舱" }
+                        .onFailure { err -> analyticsErrors[widget.instanceId] = api.formatError(err, MobileErrorContext.LOAD) }
                 }
                 "app.form-list" -> {
                     val appId = widget.configString("applicationId") ?: continue
@@ -788,7 +789,7 @@ class PortalStore(
                             pageId = pageId,
                             total = 0L,
                             rows = emptyList(),
-                            errorMessage = err.message ?: "暂无权限查看该业务列表"
+                            errorMessage = api.formatError(err, MobileErrorContext.LOAD)
                         )
                     }
                     formListsMap[widget.instanceId] = snapshot
@@ -837,7 +838,7 @@ class PortalStore(
                             pageId = pageId,
                             formattedValue = "—",
                             rawValue = 0.0,
-                            errorMessage = err.message ?: "指标数据加载失败"
+                            errorMessage = api.formatError(err, MobileErrorContext.LOAD)
                         )
                     }
                     metricsMap[widget.instanceId] = snapshot
@@ -891,7 +892,7 @@ class PortalStore(
                             pendingCount = 0L,
                             pendingRows = emptyList(),
                             startedRows = emptyList(),
-                            errorMessage = err.message ?: "审批列表加载失败"
+                            errorMessage = api.formatError(err, MobileErrorContext.LOAD)
                         )
                     }
                     approvalsMap[widget.instanceId] = snapshot
@@ -932,7 +933,7 @@ class PortalStore(
                         PortalTeamDirectorySnapshot(
                             total = 0L,
                             members = emptyList(),
-                            errorMessage = err.message ?: "团队通讯录加载失败"
+                            errorMessage = api.formatError(err, MobileErrorContext.LOAD)
                         )
                     }
                     teamDirsMap[widget.instanceId] = snapshot

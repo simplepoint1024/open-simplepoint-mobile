@@ -7,6 +7,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import org.simplepoint.mobile.core.auth.TenantWorkspaceContext
+import org.simplepoint.mobile.core.network.MobileErrorContext
 import org.simplepoint.mobile.core.network.SimplePointHttpClient
 import org.simplepoint.mobile.core.server.MobileDiscoveryDocument
 
@@ -345,7 +346,7 @@ class ContactsStore(
                 }
             }
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(loading = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(loading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
         }
     }
 
@@ -529,7 +530,7 @@ class ContactsStore(
                 errorMessage = null
             )
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(loading = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(loading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
         }
     }
 
@@ -552,7 +553,7 @@ class ContactsStore(
                 errorMessage = null
             )
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(detailLoading = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(detailLoading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
         }
     }
 
@@ -574,7 +575,7 @@ class ContactsStore(
             )
             _state.value = _state.value.copy(myProfileLoading = false, myProfile = profile)
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(myProfileLoading = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(myProfileLoading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
         }
     }
 
@@ -607,7 +608,7 @@ class ContactsStore(
             }
             true
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(submitting = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(submitting = false, errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT))
             false
         }
     }
@@ -706,7 +707,7 @@ class ContactsStore(
                 errorMessage = null
             )
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(loading = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(loading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
         }
     }
 
@@ -745,7 +746,7 @@ class ContactsStore(
             loadExternal(discovery, workspace, resetPage = true)
             true
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(submitting = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(submitting = false, errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT))
             false
         }
     }
@@ -770,7 +771,7 @@ class ContactsStore(
             loadExternal(discovery, workspace, resetPage = true)
             true
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(submitting = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(submitting = false, errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT))
             false
         }
     }
@@ -803,7 +804,7 @@ class ContactsStore(
                 errorMessage = null
             )
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(loading = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(loading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
         }
     }
 
@@ -853,7 +854,7 @@ class ContactsStore(
                 loadFavorites(discovery, workspace, resetPage = true)
             }
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(submitting = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(submitting = false, errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT))
         }
     }
 

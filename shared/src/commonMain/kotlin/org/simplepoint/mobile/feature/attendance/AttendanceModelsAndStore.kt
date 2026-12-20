@@ -13,7 +13,7 @@ import org.simplepoint.mobile.core.location.CoordinateSystem
 import org.simplepoint.mobile.core.location.GeoCoordinateMath
 import org.simplepoint.mobile.core.location.LocationFix
 import org.simplepoint.mobile.core.location.WifiEvidence
-import org.simplepoint.mobile.core.network.SimplePointApiException
+import org.simplepoint.mobile.core.network.MobileErrorContext
 import org.simplepoint.mobile.core.network.SimplePointHttpClient
 import org.simplepoint.mobile.core.server.MobileDiscoveryDocument
 
@@ -331,7 +331,7 @@ class AttendanceStore(
                     errorMessage = if (silent && current.today != null) {
                         current.errorMessage
                     } else {
-                        (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                        api.formatError(ex, MobileErrorContext.LOAD)
                     }
                 )
             }
@@ -357,7 +357,7 @@ class AttendanceStore(
             summary
         }.onFailure { ex ->
             _state.update {
-                it.copy(errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message)
+                it.copy(errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
             }
         }
     }
@@ -463,7 +463,7 @@ class AttendanceStore(
             _state.update {
                 it.copy(
                     submitting = false,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT)
                 )
             }
         }

@@ -29,6 +29,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
 import org.simplepoint.mobile.core.auth.TenantWorkspaceContext
+import org.simplepoint.mobile.core.network.MobileErrorContext
 import org.simplepoint.mobile.core.network.SimplePointHttpClient
 import org.simplepoint.mobile.core.server.MobileDiscoveryDocument
 import org.simplepoint.mobile.form.FormComponentDefinition
@@ -1187,13 +1188,13 @@ class InvoiceStore(
             _state.value = if (append) {
                 _state.value.copy(
                     loadingMore = false,
-                    loadMoreError = ex.message?.takeIf { it.isNotBlank() } ?: "加载更多失败"
+                    loadMoreError = api.formatError(ex, MobileErrorContext.LOAD_MORE)
                 )
             } else {
                 _state.value.copy(
                     loading = false,
                     loadingMore = false,
-                    errorMessage = ex.message?.takeIf { it.isNotBlank() } ?: "加载发票列表失败"
+                    errorMessage = api.formatError(ex, MobileErrorContext.LOAD)
                 )
             }
         }
@@ -1303,7 +1304,7 @@ class InvoiceStore(
         } catch (ex: Exception) {
             _state.value = _state.value.copy(
                 uploading = false,
-                errorMessage = ex.message?.takeIf { it.isNotBlank() } ?: "发票上传解析失败"
+                errorMessage = api.formatError(ex, MobileErrorContext.UPLOAD)
             )
             Result.failure(ex)
         }
@@ -1340,7 +1341,7 @@ class InvoiceStore(
         } catch (ex: Exception) {
             _state.value = _state.value.copy(
                 submitting = false,
-                errorMessage = ex.message?.takeIf { it.isNotBlank() } ?: "手工录票失败"
+                errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT)
             )
             Result.failure(ex)
         }
@@ -1388,7 +1389,7 @@ class InvoiceStore(
         } catch (ex: Exception) {
             _state.value = _state.value.copy(
                 verifyingInvoiceId = null,
-                errorMessage = ex.message?.takeIf { it.isNotBlank() } ?: "发票验真失败"
+                errorMessage = api.formatError(ex, MobileErrorContext.VERIFY)
             )
             Result.failure(ex)
         }
@@ -1424,7 +1425,7 @@ class InvoiceStore(
             if (reqSeq == sharesSeq) {
                 _state.value = _state.value.copy(
                     sharesLoading = false,
-                    errorMessage = ex.message?.takeIf { it.isNotBlank() } ?: "加载共享记录失败"
+                    errorMessage = api.formatError(ex, MobileErrorContext.LOAD)
                 )
             }
             Result.failure(ex)
@@ -1476,7 +1477,7 @@ class InvoiceStore(
         } catch (ex: Exception) {
             _state.value = _state.value.copy(
                 submitting = false,
-                errorMessage = ex.message?.takeIf { it.isNotBlank() } ?: "共享发票失败"
+                errorMessage = api.formatError(ex, MobileErrorContext.SHARE)
             )
             Result.failure(ex)
         }
@@ -1517,7 +1518,7 @@ class InvoiceStore(
         } catch (ex: Exception) {
             _state.value = _state.value.copy(
                 submitting = false,
-                errorMessage = ex.message?.takeIf { it.isNotBlank() } ?: "撤回共享失败"
+                errorMessage = api.formatError(ex, MobileErrorContext.SHARE)
             )
             Result.failure(ex)
         }
@@ -1567,7 +1568,7 @@ class InvoiceStore(
             if (reqSeq == previewSeq) {
                 _state.value = _state.value.copy(
                     previewLoading = false,
-                    previewError = ex.message?.takeIf { it.isNotBlank() } ?: "拆票算账预览失败"
+                    previewError = api.formatError(ex, MobileErrorContext.LOAD)
                 )
             }
             Result.failure(ex)
@@ -1604,7 +1605,7 @@ class InvoiceStore(
             if (reqSeq == traceSeq) {
                 _state.value = _state.value.copy(
                     traceLoading = false,
-                    errorMessage = ex.message?.takeIf { it.isNotBlank() } ?: "加载整票去向溯源失败"
+                    errorMessage = api.formatError(ex, MobileErrorContext.LOAD)
                 )
             }
             Result.failure(ex)

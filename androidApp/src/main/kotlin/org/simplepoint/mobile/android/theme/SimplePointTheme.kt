@@ -317,7 +317,8 @@ fun SimplePointMetricTile(
 @Composable
 fun SimplePointErrorBanner(
     message: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null
 ) {
     val sp = LocalSimplePointTheme.current
     val pair = sp.colors.tones.getValue(SemanticStatusTone.DANGER)
@@ -326,7 +327,7 @@ fun SimplePointErrorBanner(
             .fillMaxWidth()
             .background(Color(pair.container), sp.cardShape)
             .border(1.dp, Color(pair.border), sp.cardShape)
-            .padding(12.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
@@ -339,8 +340,27 @@ fun SimplePointErrorBanner(
         Text(
             text = message,
             style = MaterialTheme.typography.bodySmall,
-            color = Color(pair.foreground)
+            color = Color(pair.foreground),
+            modifier = Modifier.weight(1f)
         )
+        if (onRetry != null) {
+            val tr = LocalMobileStrings.current
+            val retryLabel = when {
+                tr.locale.startsWith("en", ignoreCase = true) -> "Retry"
+                tr.locale.startsWith("ja", ignoreCase = true) -> "再試行"
+                else -> "重试"
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = retryLabel,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(pair.foreground),
+                modifier = Modifier
+                    .clickable(onClick = onRetry)
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            )
+        }
     }
 }
 

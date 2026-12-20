@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import org.simplepoint.mobile.core.auth.TenantWorkspaceContext
 import org.simplepoint.mobile.core.i18n.MessageCatalog
-import org.simplepoint.mobile.core.network.SimplePointApiException
+import org.simplepoint.mobile.core.network.MobileErrorContext
 import org.simplepoint.mobile.core.network.SimplePointHttpClient
 import org.simplepoint.mobile.core.server.MobileDiscoveryDocument
 
@@ -220,7 +220,7 @@ class UserProfileStore(
             _state.update {
                 it.copy(
                     loadingProfile = false,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.LOAD)
                 )
             }
         }
@@ -254,7 +254,7 @@ class UserProfileStore(
                 current.copy(
                     loadingOrganization = false,
                     errorMessage = if (silent) current.errorMessage else {
-                        (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                        api.formatError(ex, MobileErrorContext.LOAD)
                     }
                 )
             }
@@ -289,7 +289,7 @@ class UserProfileStore(
             _state.update {
                 it.copy(
                     savingProfile = false,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT)
                 )
             }
         }
@@ -348,7 +348,7 @@ class UserProfileStore(
             _state.update {
                 it.copy(
                     uploadingAvatar = false,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.UPLOAD)
                 )
             }
         }
@@ -386,7 +386,7 @@ class UserProfileStore(
             _state.update {
                 it.copy(
                     changingPassword = false,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT)
                 )
             }
         }
@@ -457,7 +457,7 @@ class UserProfileStore(
             _state.update {
                 it.copy(
                     loadingAccess = false,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.LOAD)
                 )
             }
         }
@@ -506,7 +506,7 @@ class UserProfileStore(
             _state.update {
                 it.copy(
                     loadingPageDetail = false,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.LOAD)
                 )
             }
         }
@@ -550,7 +550,7 @@ class UserProfileStore(
             _state.update {
                 it.copy(
                     sendingEmailCode = false,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT)
                 )
             }
         }
@@ -597,7 +597,7 @@ class UserProfileStore(
             _state.update {
                 it.copy(
                     confirmingEmailCode = false,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.VERIFY)
                 )
             }
         }

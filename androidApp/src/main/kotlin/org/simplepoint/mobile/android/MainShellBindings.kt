@@ -16,6 +16,7 @@ import org.simplepoint.mobile.android.ui.security.DeviceBiometricHelper
 import org.simplepoint.mobile.core.auth.TenantWorkspaceContext
 import org.simplepoint.mobile.core.design.AppearancePreference
 import org.simplepoint.mobile.core.location.GeoCoordinateMath
+import org.simplepoint.mobile.core.network.MobileErrorContext
 import org.simplepoint.mobile.core.server.MobileDiscoveryDocument
 import org.simplepoint.mobile.feature.analytics.AnalyticsDateRangePreset
 import org.simplepoint.mobile.feature.app.PendingReferenceMappingUiState
@@ -82,6 +83,13 @@ internal class MainShellBindings(
         Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
     }
 
+    private fun showErrorToast(
+        throwable: Throwable?,
+        context: MobileErrorContext = MobileErrorContext.GENERAL
+    ) {
+        showToast(runtime.formatError(throwable, context))
+    }
+
     private fun launchScoped(block: suspend (MobileDiscoveryDocument, TenantWorkspaceContext) -> Unit) {
         val d = runtime.serverProfiles.state.value.activeDiscovery ?: return
         val c = runtime.workspace.state.value.workspaceContext ?: return
@@ -128,27 +136,27 @@ internal class MainShellBindings(
     val onSwitchPortal: (String) -> Unit = { portalId ->
         launchScoped { d, c ->
             runtime.portal.switchPortal(d, c, portalId)
-                .onFailure { ex -> showToast(ex.message ?: "切换门户失败") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.LOAD) }
         }
     }
     val onOpenPortalView: (String) -> Unit = { portalId ->
         launchScoped { d, c ->
             runtime.portal.loadPortalView(d, c, portalId)
-                .onFailure { ex -> showToast(ex.message ?: "加载门户失败") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.LOAD) }
         }
     }
     val onSavePortalMobileOverlay: (String, List<String>, List<String>) -> Unit = { portalId, hiddenIds, orderIds ->
         launchScoped { d, c ->
             runtime.portal.saveMobileOverlay(d, c, portalId, hiddenIds, orderIds)
                 .onSuccess { showToast("个人门户布局已保存") }
-                .onFailure { ex -> showToast(ex.message ?: "保存门户布局失败") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.SUBMIT) }
         }
     }
     val onResetPortalOverlay: (String) -> Unit = { portalId ->
         launchScoped { d, c ->
             runtime.portal.resetOverlay(d, c, portalId)
                 .onSuccess { showToast("已恢复默认门户布局") }
-                .onFailure { ex -> showToast(ex.message ?: "恢复默认门户失败") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.SUBMIT) }
         }
     }
     val onMarkNotificationRead: (String) -> Unit = { id -> launchScoped { d, c -> runtime.personal.markNotificationRead(d, c, id) } }
@@ -170,7 +178,7 @@ internal class MainShellBindings(
         launchScoped { d, c ->
             runtime.workflow.toggleArchiveItems(d, c, listOf(itemId), wasArchived)
                 .onSuccess { showToast(if (wasArchived) "已取消归档" else "已归档") }
-                .onFailure { ex -> showToast(ex.message ?: "归档操作失败") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.SUBMIT) }
         }
     }
     val onOpenStartWorkflowProcess: () -> Unit = { launchScoped { d, c -> runtime.workflow.openStartProcessSheet(d, c) } }
@@ -253,14 +261,14 @@ internal class MainShellBindings(
     val onOpenWorkflowReferenceDrillThrough: (ApplicationFormRuntimeView, String, String) -> Unit = { desc, relId, recId ->
         launchScoped { d, c ->
             runtime.appRuntime.openReferenceDetailFromDescriptor(d, c, desc, relId, recId, activeLocale)
-                .onFailure { ex -> showToast(ex.message ?: "无法查看关联详情") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.LOAD) }
         }
     }
     val onRetryRecordSubmission: (String) -> Unit = { subId ->
         launchScoped { d, c ->
             runtime.appRuntime.retryRecordSubmission(d, c, subId)
                 .onSuccess { showToast("已重新提交审批") }
-                .onFailure { ex -> showToast(ex.message ?: "重试失败") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.SUBMIT) }
         }
     }
     val onBatchApproveTasks: (List<String>, String?) -> Unit = { ids, comment ->
@@ -280,13 +288,13 @@ internal class MainShellBindings(
     val onCreatePersonalItem: (PersonalItemCreateInput) -> Unit = { input ->
         launchScoped { d, c ->
             runtime.personal.createPersonalItem(d, c, input)
-                .onFailure { ex -> showToast(ex.message ?: "创建事项失败") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.SUBMIT) }
         }
     }
     val onPersonalItemAction: (PersonalItemView, String) -> Unit = { item, action ->
         launchScoped { d, c ->
             runtime.personal.performItemAction(d, c, item.id, item.version, action)
-                .onFailure { ex -> showToast(ex.message ?: "事项操作失败") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.SUBMIT) }
         }
     }
     val onLoadPersonalTodos: (String?, String, Boolean) -> Unit = { st, kw, reset ->
@@ -301,14 +309,14 @@ internal class MainShellBindings(
     val onPersonalMessageAction: (PersonalMessageView, String) -> Unit = { msg, action ->
         launchScoped { d, c ->
             runtime.personal.performPersonalMessageAction(d, c, msg.id, msg.version, action)
-                .onFailure { ex -> showToast(ex.message ?: "消息操作失败") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.SUBMIT) }
         }
     }
     val onDeletePersonalMessage: (PersonalMessageView) -> Unit = { msg ->
         launchScoped { d, c ->
             runtime.personal.deletePersonalMessage(d, c, msg.id, msg.version)
                 .onSuccess { showToast("消息已移入回收站") }
-                .onFailure { ex -> showToast(ex.message ?: "删除消息失败") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.DELETE) }
         }
     }
     val onMarkAllPersonalMessagesRead: () -> Unit = {
@@ -318,32 +326,32 @@ internal class MainShellBindings(
         launchScoped { d, c ->
             runtime.personal.loadNotificationDetail(d, c, id)
                 .onSuccess(cb)
-                .onFailure { ex -> showToast(ex.message ?: "通知不存在或无权查看") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.LOAD) }
         }
     }
     val onLoadPersonalMessageDetail: (String, (PersonalMessageView) -> Unit) -> Unit = { id, cb ->
         launchScoped { d, c ->
             runtime.personal.loadPersonalMessageDetail(d, c, id)
                 .onSuccess(cb)
-                .onFailure { ex -> showToast(ex.message ?: "消息不存在或无权查看") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.LOAD) }
         }
     }
     val onCreateTodo: (PersonalTodoCreateInput) -> Unit = { input ->
         launchScoped { d, c ->
-            runtime.personal.createTodo(d, c, input).onFailure { ex -> showToast(ex.message ?: "创建待办失败") }
+            runtime.personal.createTodo(d, c, input).onFailure { ex -> showErrorToast(ex, MobileErrorContext.SUBMIT) }
         }
     }
     val onToggleTodoComplete: (PersonalTodoView) -> Unit = { todo ->
         val act = if (todo.status.equals("DONE", ignoreCase = true)) "REOPEN" else "COMPLETE"
         launchScoped { d, c ->
             runtime.personal.performTodoAction(d, c, todo.id, todo.version, act)
-                .onFailure { ex -> showToast(ex.message ?: "更新待办状态失败") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.SUBMIT) }
         }
     }
     val onDeleteTodo: (PersonalTodoView) -> Unit = { todo ->
         launchScoped { d, c ->
             runtime.personal.deleteTodo(d, c, todo.id, todo.version)
-                .onFailure { ex -> showToast(ex.message ?: "删除待办失败") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.DELETE) }
         }
     }
 
@@ -363,7 +371,7 @@ internal class MainShellBindings(
                 }.onFailure { ex ->
                     runtime.attendance.updateLiveEvidence(null, wifi, preservePreviousFixOnNull = true)
                     if (runtime.attendance.state.value.latestFix == null && wifi == null) {
-                        runtime.attendance.setLocating(false, ex.message)
+                        runtime.attendance.setLocating(false, runtime.formatError(ex, MobileErrorContext.LOCATION))
                     }
                 }
             }
@@ -379,7 +387,7 @@ internal class MainShellBindings(
                     runtime.attendance.updateLiveEvidence(fix, wifi, preservePreviousFixOnNull = false)
                 }.onFailure { ex ->
                     runtime.attendance.updateLiveEvidence(null, wifi, preservePreviousFixOnNull = true)
-                    runtime.attendance.setLocating(false, ex.message)
+                    runtime.attendance.setLocating(false, runtime.formatError(ex, MobileErrorContext.LOCATION))
                 }
             }
         }
@@ -442,14 +450,14 @@ internal class MainShellBindings(
                     showToast("发票已录入票夹")
                     onDone()
                 }
-                .onFailure { ex -> showToast(ex.message ?: "手工录票失败") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.SUBMIT) }
         }
     }
     val onVerifyInvoice: (String) -> Unit = { invoiceId ->
         launchScoped { d, c ->
             runtime.invoice.verifyInvoice(d, c, invoiceId)
                 .onSuccess { res -> showToast(res.message?.takeIf { it.isNotBlank() } ?: "验真完成") }
-                .onFailure { ex -> showToast(ex.message ?: "发票验真失败") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.VERIFY) }
         }
     }
     val onOpenInvoiceShares: (String) -> Unit = { invoiceId ->
@@ -459,14 +467,14 @@ internal class MainShellBindings(
         launchScoped { d, c ->
             runtime.invoice.shareInvoice(d, c, invId, type, tid, tname, maxGross)
                 .onSuccess { showToast("已分享发票") }
-                .onFailure { ex -> showToast(ex.message ?: "分享失败") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.SHARE) }
         }
     }
     val onRevokeInvoiceShare: (String, String) -> Unit = { invId, grantId ->
         launchScoped { d, c ->
             runtime.invoice.revokeShare(d, c, invId, grantId)
                 .onSuccess { showToast("已撤回共享") }
-                .onFailure { ex -> showToast(ex.message ?: "撤回失败") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.SHARE) }
         }
     }
     val onOpenInvoiceTrace: (String) -> Unit = { invoiceId ->
@@ -526,7 +534,7 @@ internal class MainShellBindings(
     }
     val onDeletePublishedRecord: (ApplicationFormRecordView) -> Unit = { rec ->
         launchScoped { d, c ->
-            runtime.appRuntime.deleteRecord(d, c, rec).onFailure { ex -> showToast(ex.message ?: "删除失败") }
+            runtime.appRuntime.deleteRecord(d, c, rec).onFailure { ex -> showErrorToast(ex, MobileErrorContext.DELETE) }
         }
     }
     val onStartApprovalForRecord: (ApplicationFormRecordView) -> Unit = { rec -> launchScoped { d, c -> runtime.appRuntime.openWorkflowSubmission(d, c, rec) } }
@@ -568,7 +576,7 @@ internal class MainShellBindings(
     val onOpenReferenceDetail: (String, String) -> Unit = { relId, recId ->
         launchScoped { d, c ->
             runtime.appRuntime.openReferenceDetail(d, c, relId, recId, activeLocale)
-                .onFailure { ex -> showToast(ex.message ?: "无法查看关联详情") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.LOAD) }
         }
     }
     val onSearchIdentityDirectory: (IdentityDirectoryKind, String, String, Boolean, String?, Boolean, String?, Int?, String?, List<Pair<String, String>>) -> Unit =
@@ -579,7 +587,7 @@ internal class MainShellBindings(
         launchScoped { d, c ->
             runtime.appRuntime.downloadAttachment(d, c, item.id)
                 .onSuccess { bytes -> onOpenDownloadedAttachment(item, bytes) }
-                .onFailure { ex -> showToast(ex.message ?: "附件下载失败") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.DOWNLOAD) }
         }
     }
     val onCaptureLocationForField: (String) -> Unit = { fieldId ->
@@ -609,7 +617,7 @@ internal class MainShellBindings(
     val onOpenRelatedRecord: (ApplicationFormRuntimeView, ApplicationFormRecordView) -> Unit = { desc, rec ->
         launchScoped { d, c ->
             runtime.appRuntime.openRelatedRecordDetail(d, c, desc, rec, activeLocale)
-                .onFailure { ex -> showToast(ex.message ?: "无法打开关联记录") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.LOAD) }
         }
     }
     val onPreviewCalculation: () -> Unit = { launchScoped { d, c -> runtime.appRuntime.previewCalculations(d, c, activeLocale) } }
@@ -620,7 +628,7 @@ internal class MainShellBindings(
             val name = "signature_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.png"
             runtime.appRuntime.uploadAttachment(d, c, fid, name, "image/png", bytes)
                 .onSuccess(cb)
-                .onFailure { ex -> showToast(ex.message ?: "签名上传失败") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.UPLOAD) }
         }
     }
 
@@ -680,7 +688,7 @@ internal class MainShellBindings(
     val onScanQrLogin: (String) -> Unit = { ticket ->
         launchWithDiscovery { d, _ ->
             runtime.accountSecurity.scanQrLogin(d, ticket).onFailure { ex ->
-                showToast(ex.message ?: "登录二维码无效或已过期")
+                showErrorToast(ex, MobileErrorContext.QR_SCAN)
             }
         }
     }
@@ -723,7 +731,11 @@ internal class MainShellBindings(
         launchWithDiscovery { d, _ ->
             runtime.accountSecurity.requestExternalLinkUrl(d, provider.registrationId).onSuccess { url ->
                 runtime.appLock.suppressNextBackgroundLock(SystemClock.elapsedRealtime())
-                CustomTabsOAuthLauncher.launch(activity, url, primaryToolbarColor())
+                runCatching {
+                    CustomTabsOAuthLauncher.launch(activity, url, primaryToolbarColor())
+                }.onFailure {
+                    showToast("未检测到可用的系统浏览器，请安装浏览器后重试")
+                }
             }
         }
     }

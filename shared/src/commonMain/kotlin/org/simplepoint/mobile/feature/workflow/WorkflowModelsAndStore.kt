@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.simplepoint.mobile.core.auth.TenantWorkspaceContext
 import org.simplepoint.mobile.core.crypto.Sha256Pkce
+import org.simplepoint.mobile.core.network.MobileErrorContext
 import org.simplepoint.mobile.core.network.SimplePointHttpClient
 import org.simplepoint.mobile.core.server.MobileDiscoveryDocument
 import org.simplepoint.mobile.form.ApplicationFormRuntimeFieldDefinition
@@ -602,7 +603,7 @@ class WorkflowStore(
                 }
             }
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(loading = false, loadingMore = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(loading = false, loadingMore = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
         }
     }
 
@@ -781,7 +782,7 @@ class WorkflowStore(
         } catch (ex: Exception) {
             if (_state.value.detail?.task?.id != task.id) return
             _state.value = _state.value.copy(
-                detail = WorkflowDetailState(loading = false, task = task, errorMessage = ex.message)
+                detail = WorkflowDetailState(loading = false, task = task, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
             )
         }
     }
@@ -869,7 +870,7 @@ class WorkflowStore(
                     loading = false,
                     instance = instance,
                     instanceChainStack = chainStack,
-                    errorMessage = ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.LOAD)
                 )
             )
         }
@@ -1346,7 +1347,7 @@ class WorkflowStore(
             )
         } catch (ex: Exception) {
             _state.value = _state.value.copy(
-                startSheet = StartWorkflowSheetState(loading = false, errorMessage = ex.message)
+                startSheet = StartWorkflowSheetState(loading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
             )
         }
     }
@@ -1377,7 +1378,7 @@ class WorkflowStore(
             )
         } catch (ex: Exception) {
             _state.value = _state.value.copy(
-                startSheet = _state.value.startSheet?.copy(loading = false, errorMessage = ex.message)
+                startSheet = _state.value.startSheet?.copy(loading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
             )
         }
     }
@@ -1421,7 +1422,7 @@ class WorkflowStore(
                     isResubmit = true,
                     sourceInstanceId = instanceId,
                     loading = false,
-                    errorMessage = ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.LOAD)
                 )
             )
         }
@@ -1475,7 +1476,7 @@ class WorkflowStore(
             Result.success(created)
         } catch (ex: Exception) {
             _state.value = _state.value.copy(
-                startSheet = _state.value.startSheet?.copy(submitting = false, errorMessage = ex.message)
+                startSheet = _state.value.startSheet?.copy(submitting = false, errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT))
             )
             Result.failure(ex)
         }
@@ -1571,7 +1572,7 @@ class WorkflowStore(
                 )
                 succeeded.add(taskId)
             } catch (ex: Exception) {
-                failed[taskId] = ex.message ?: "审批失败"
+                failed[taskId] = api.formatError(ex, MobileErrorContext.SUBMIT)
             }
         }
         val summary = if (failed.isEmpty()) {
@@ -1599,7 +1600,7 @@ class WorkflowStore(
             Result.success(result)
         } catch (ex: Exception) {
             _state.value = _state.value.copy(
-                detail = _state.value.detail?.copy(actionInFlight = false, errorMessage = ex.message)
+                detail = _state.value.detail?.copy(actionInFlight = false, errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT))
             )
             Result.failure(ex)
         }

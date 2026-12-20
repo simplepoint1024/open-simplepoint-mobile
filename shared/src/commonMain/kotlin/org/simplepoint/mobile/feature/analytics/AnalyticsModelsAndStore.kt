@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.simplepoint.mobile.core.auth.TenantWorkspaceContext
 import org.simplepoint.mobile.core.design.SemanticStatusTone
+import org.simplepoint.mobile.core.network.MobileErrorContext
 import org.simplepoint.mobile.core.network.SimplePointHttpClient
 import org.simplepoint.mobile.core.server.MobileDiscoveryDocument
 import org.simplepoint.mobile.core.temporal.TemporalFormatter
@@ -333,7 +334,7 @@ class AnalyticsStore(
             }
         } catch (ex: Exception) {
             if (reqSeq != evalSeq) return
-            _state.value = _state.value.copy(loading = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(loading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
         }
     }
 
@@ -378,15 +379,24 @@ class AnalyticsStore(
                 workspace = workspace,
                 idempotent = true
             )
+            val sanitized = evaluated.copy(
+                widgets = evaluated.widgets.map { widget ->
+                    if (!widget.accessible && !widget.errorReason.isNullOrBlank()) {
+                        widget.copy(errorReason = api.formatRawError(widget.errorReason, MobileErrorContext.LOAD))
+                    } else {
+                        widget
+                    }
+                }
+            )
             if (reqSeq != evalSeq || _state.value.activeDashboardId != dashboardId) return
             _state.value = _state.value.copy(
                 loading = false,
-                evaluation = evaluated,
+                evaluation = sanitized,
                 errorMessage = null
             )
         } catch (ex: Exception) {
             if (reqSeq != evalSeq || _state.value.activeDashboardId != dashboardId) return
-            _state.value = _state.value.copy(loading = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(loading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
         }
     }
 }

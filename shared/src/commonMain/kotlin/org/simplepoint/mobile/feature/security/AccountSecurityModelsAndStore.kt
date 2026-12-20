@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
-import org.simplepoint.mobile.core.network.SimplePointApiException
+import org.simplepoint.mobile.core.network.MobileErrorContext
 import org.simplepoint.mobile.core.network.SimplePointHttpClient
 import org.simplepoint.mobile.core.server.MobileDiscoveryDocument
 
@@ -182,7 +182,7 @@ class AccountSecurityStore(
                 current.copy(
                     loadingSessions = false,
                     errorMessage = if (silent) current.errorMessage else {
-                        (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                        api.formatError(ex, MobileErrorContext.LOAD)
                     }
                 )
             }
@@ -199,7 +199,7 @@ class AccountSecurityStore(
     ): Result<Boolean> {
         val cleanId = sessionId.trim()
         if (cleanId.isEmpty()) {
-            return Result.failure(IllegalArgumentException("Invalid session id"))
+            return Result.failure(IllegalArgumentException("未找到对应的设备会话"))
         }
         val wasCurrent = _state.value.sessions.firstOrNull { it.id == cleanId }?.current == true
         _state.update { it.copy(revokingSessionId = cleanId, errorMessage = null, statusMessage = null) }
@@ -221,7 +221,7 @@ class AccountSecurityStore(
             _state.update {
                 it.copy(
                     revokingSessionId = null,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT)
                 )
             }
         }
@@ -251,7 +251,7 @@ class AccountSecurityStore(
             _state.update {
                 it.copy(
                     revokingOthers = false,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT)
                 )
             }
         }
@@ -284,7 +284,7 @@ class AccountSecurityStore(
                 current.copy(
                     loadingExternalIdentities = false,
                     errorMessage = if (silent) current.errorMessage else {
-                        (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                        api.formatError(ex, MobileErrorContext.LOAD)
                     }
                 )
             }
@@ -297,7 +297,7 @@ class AccountSecurityStore(
     ): Result<Unit> {
         val cleanId = registrationId.trim()
         if (cleanId.isEmpty()) {
-            return Result.failure(IllegalArgumentException("Invalid provider id"))
+            return Result.failure(IllegalArgumentException("未找到对应的第三方登录方式"))
         }
         _state.update { it.copy(busyRegistrationId = cleanId, errorMessage = null, statusMessage = null) }
         val basePath = discovery.endpoints.externalIdentities
@@ -326,7 +326,7 @@ class AccountSecurityStore(
             _state.update {
                 it.copy(
                     busyRegistrationId = null,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT)
                 )
             }
         }
@@ -342,7 +342,7 @@ class AccountSecurityStore(
     ): Result<String> {
         val cleanId = registrationId.trim()
         if (cleanId.isEmpty()) {
-            return Result.failure(IllegalArgumentException("Invalid provider id"))
+            return Result.failure(IllegalArgumentException("未找到对应的第三方登录方式"))
         }
         _state.update { it.copy(busyRegistrationId = cleanId, errorMessage = null, statusMessage = null) }
         val basePath = discovery.endpoints.externalIdentities
@@ -363,7 +363,7 @@ class AccountSecurityStore(
             _state.update {
                 it.copy(
                     busyRegistrationId = null,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT)
                 )
             }
         }
@@ -411,7 +411,7 @@ class AccountSecurityStore(
                 it.copy(
                     qrLoginLoading = false,
                     qrLoginPreview = null,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT)
                 )
             }
         }
@@ -447,7 +447,7 @@ class AccountSecurityStore(
             _state.update {
                 it.copy(
                     qrLoginSubmitting = false,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT)
                 )
             }
         }
@@ -485,7 +485,7 @@ class AccountSecurityStore(
                 it.copy(
                     qrLoginSubmitting = false,
                     qrLoginPreview = null,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT)
                 )
             }
         }
@@ -542,7 +542,7 @@ class AccountSecurityStore(
                 current.copy(
                     twoFactorStatusLoading = false,
                     errorMessage = if (silent) current.errorMessage else {
-                        (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                        api.formatError(ex, MobileErrorContext.LOAD)
                     }
                 )
             }
@@ -573,7 +573,7 @@ class AccountSecurityStore(
             _state.update {
                 it.copy(
                     twoFactorSetupBusy = false,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT)
                 )
             }
         }
@@ -617,7 +617,7 @@ class AccountSecurityStore(
             _state.update {
                 it.copy(
                     twoFactorSetupBusy = false,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT)
                 )
             }
         }
@@ -669,7 +669,7 @@ class AccountSecurityStore(
             _state.update {
                 it.copy(
                     twoFactorDisableBusy = false,
-                    errorMessage = (ex as? SimplePointApiException)?.userMessage ?: ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT)
                 )
             }
         }

@@ -92,6 +92,7 @@ import org.simplepoint.mobile.core.auth.AuthSessionState
 import org.simplepoint.mobile.core.auth.TenantWorkspaceContext
 import org.simplepoint.mobile.core.design.ResolvedThemeMode
 import org.simplepoint.mobile.core.location.GeoCoordinateMath
+import org.simplepoint.mobile.core.network.MobileErrorContext
 import org.simplepoint.mobile.core.push.PushDeepLinkTarget
 import org.simplepoint.mobile.core.push.PushDeviceRegistrationStatus
 import org.simplepoint.mobile.core.push.PushRegistrationMode
@@ -198,7 +199,13 @@ class MainActivity : FragmentActivity() {
                     }
                     runtime.appRuntime.uploadAttachment(discovery, ctx, req.first, fileName, mimeType, bytes)
                         .onSuccess { uploaded -> req.second(uploaded) }
-                        .onFailure { ex -> Toast.makeText(this@MainActivity, ex.message ?: "附件上传失败", Toast.LENGTH_SHORT).show() }
+                        .onFailure { ex ->
+                            Toast.makeText(
+                                this@MainActivity,
+                                runtime.formatError(ex, MobileErrorContext.UPLOAD),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                 }
             }
 
@@ -224,7 +231,13 @@ class MainActivity : FragmentActivity() {
                     val photoName = "photo_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.jpg"
                     runtime.appRuntime.uploadAttachment(discovery, ctx, req.first, photoName, "image/jpeg", bytes)
                         .onSuccess { uploaded -> req.third(uploaded) }
-                        .onFailure { ex -> Toast.makeText(this@MainActivity, ex.message ?: "照片上传失败", Toast.LENGTH_SHORT).show() }
+                        .onFailure { ex ->
+                            Toast.makeText(
+                                this@MainActivity,
+                                runtime.formatError(ex, MobileErrorContext.UPLOAD),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                 }
             }
 
@@ -249,7 +262,11 @@ class MainActivity : FragmentActivity() {
                     ).onSuccess { updated ->
                         AuthenticatedImageLoader.invalidateUrl(updated.picture)
                     }.onFailure { ex ->
-                        Toast.makeText(this@MainActivity, ex.message ?: "头像上传失败", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            this@MainActivity,
+                            runtime.formatError(ex, MobileErrorContext.UPLOAD),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }
             }
@@ -275,7 +292,11 @@ class MainActivity : FragmentActivity() {
                             AuthenticatedImageLoader.invalidateUrl(updated.picture)
                         }
                         .onFailure { ex ->
-                            Toast.makeText(this@MainActivity, ex.message ?: "头像上传失败", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                this@MainActivity,
+                                runtime.formatError(ex, MobileErrorContext.UPLOAD),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                 }
             }
@@ -308,7 +329,11 @@ class MainActivity : FragmentActivity() {
                         }
                         Toast.makeText(this@MainActivity, toastMsg, Toast.LENGTH_SHORT).show()
                     }.onFailure { ex ->
-                        Toast.makeText(this@MainActivity, ex.message ?: "发票上传解析失败", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            this@MainActivity,
+                            runtime.formatError(ex, MobileErrorContext.UPLOAD),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }
             }
@@ -345,7 +370,11 @@ class MainActivity : FragmentActivity() {
                         }
                         Toast.makeText(this@MainActivity, toastMsg, Toast.LENGTH_SHORT).show()
                     }.onFailure { ex ->
-                        Toast.makeText(this@MainActivity, ex.message ?: "拍照识票失败", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            this@MainActivity,
+                            runtime.formatError(ex, MobileErrorContext.UPLOAD),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }
             }
@@ -554,7 +583,7 @@ class MainActivity : FragmentActivity() {
 
                 val isAuthenticated = authState is AuthSessionState.Authenticated && !showServerManager
                 val expiredNotice = (authState as? AuthSessionState.Expired)?.let {
-                    "${tr.sessionExpiredPrefix}${it.reason}${tr.sessionExpiredSuffix}"
+                    runtime.messageCatalog.translate("error.unauthorized")
                 }
 
                 if (!appLockState.coldLaunchResolved) {
@@ -626,11 +655,15 @@ class MainActivity : FragmentActivity() {
                                 onboardingError = tr.selectValidServerError
                             } else {
                                 suppressNextBackgroundLock()
-                                CustomTabsOAuthLauncher.launch(
-                                    context = this@MainActivity,
-                                    authorizeUrl = pending.authorizeUrl,
-                                    toolbarColor = sp.primaryColor.toArgb()
-                                )
+                                runCatching {
+                                    CustomTabsOAuthLauncher.launch(
+                                        context = this@MainActivity,
+                                        authorizeUrl = pending.authorizeUrl,
+                                        toolbarColor = sp.primaryColor.toArgb()
+                                    )
+                                }.onFailure {
+                                    onboardingError = "未检测到可用的系统浏览器，请安装浏览器后重试"
+                                }
                             }
                         },
                         onOpenQrScanner = {
@@ -1135,12 +1168,14 @@ class MainActivity : FragmentActivity() {
                                 if (canInstall) {
                                     suppressNextBackgroundLock()
                                     AndroidApkUpdater.launchPackageInstaller(this@MainActivity, file)
-                                        .onFailure { ex ->
-                                            apkDownloadState = ApkDownloadState.Failed(ex.message ?: "无法拉起系统安装器")
+                                        .onFailure {
+                                            apkDownloadState = ApkDownloadState.Failed("无法拉起系统安装器，请检查安装权限或改用浏览器下载")
                                         }
                                 }
                             }.onFailure { ex ->
-                                apkDownloadState = ApkDownloadState.Failed(ex.message ?: "安装包下载失败")
+                                apkDownloadState = ApkDownloadState.Failed(
+                                    runtime.formatError(ex, MobileErrorContext.DOWNLOAD)
+                                )
                             }
                         }
                     },
@@ -1155,8 +1190,8 @@ class MainActivity : FragmentActivity() {
                             apkDownloadState = ready.copy(needsUnknownSourcePermission = false)
                             suppressNextBackgroundLock()
                             AndroidApkUpdater.launchPackageInstaller(this@MainActivity, ready.file)
-                                .onFailure { ex ->
-                                    apkDownloadState = ApkDownloadState.Failed(ex.message ?: "无法拉起系统安装器")
+                                .onFailure {
+                                    apkDownloadState = ApkDownloadState.Failed("无法拉起系统安装器，请检查安装权限或改用浏览器下载")
                                 }
                         }
                     },
@@ -1168,8 +1203,8 @@ class MainActivity : FragmentActivity() {
                         if (resolvedUrl.isNotBlank()) {
                             suppressNextBackgroundLock()
                             AndroidApkUpdater.openInBrowser(this@MainActivity, resolvedUrl)
-                                .onFailure { ex ->
-                                    Toast.makeText(this@MainActivity, ex.message ?: "无法打开浏览器下载", Toast.LENGTH_SHORT).show()
+                                .onFailure {
+                                    Toast.makeText(this@MainActivity, "未找到可用的浏览器，请稍后重试", Toast.LENGTH_SHORT).show()
                                 }
                         }
                     },
@@ -1338,20 +1373,21 @@ class MainActivity : FragmentActivity() {
                     reg.isSuccess -> "推送通道已注册（${req.pushChannel.name}）"
                     runtime.personal.state.value.deviceRegistrationStatus.mode == PushRegistrationMode.LOCAL_STREAM_ONLY ->
                         "应用内实时推送（SSE）已启用，等待服务端升级设备通道支持"
-                    else -> reg.exceptionOrNull()?.message ?: "推送设备同步失败"
+                    else -> runtime.formatError(reg.exceptionOrNull(), MobileErrorContext.GENERAL)
                 }
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             }
         }.onFailure { ex ->
+            val friendly = runtime.formatError(ex, MobileErrorContext.GENERAL)
             runtime.personal.setDeviceRegistrationStatus(
                 PushDeviceRegistrationStatus(
                     mode = PushRegistrationMode.FAILED,
                     deviceId = deviceId,
-                    detailMessage = ex.message ?: "未找到可用的推送通道"
+                    detailMessage = friendly
                 )
             )
             if (showFeedback) {
-                Toast.makeText(this, ex.message ?: "推送设备同步失败", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, friendly, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1371,7 +1407,7 @@ class MainActivity : FragmentActivity() {
                     onboardingError = null
                     showServerManager = false
                 } else {
-                    onboardingError = result.exceptionOrNull()?.message ?: "OAuth 登录回调处理失败"
+                    onboardingError = runtime.formatError(result.exceptionOrNull(), MobileErrorContext.LOGIN)
                 }
             }
             return

@@ -78,7 +78,15 @@ object AndroidApkUpdater {
             try {
                 val status = connection.responseCode
                 if (status !in 200..299) {
-                    throw IllegalStateException("安装包下载失败（HTTP $status）")
+                    val friendly = when (status) {
+                        401, 403 -> "当前无权限下载安装包，请重新登录后重试"
+                        404 -> "未找到对应的安装包文件，请联系管理员检查发布配置"
+                        408, 504 -> "下载安装包超时，请检查网络后重试"
+                        502, 503 -> "服务器正在维护或繁忙，请稍后重试"
+                        in 500..599 -> "服务器暂时异常，请稍后重试或改用浏览器下载"
+                        else -> "安装包下载失败，请稍后重试或改用浏览器下载"
+                    }
+                    throw IllegalStateException(friendly)
                 }
                 val totalBytes = connection.contentLengthLong
                 val digest = MessageDigest.getInstance("SHA-256")
@@ -101,7 +109,7 @@ object AndroidApkUpdater {
                     val actualHex = digest.digest().joinToString("") { "%02x".format(it) }
                     if (!actualHex.equals(expectedSha256.trim(), ignoreCase = true)) {
                         tempFile.delete()
-                        throw IllegalStateException("安装包完整性校验失败（SHA-256 不匹配），请重试或通过浏览器下载")
+                        throw IllegalStateException("下载的安装包校验未通过，可能因网络中断受损，请重试或改用浏览器下载")
                     }
                 }
                 if (targetFile.exists()) {

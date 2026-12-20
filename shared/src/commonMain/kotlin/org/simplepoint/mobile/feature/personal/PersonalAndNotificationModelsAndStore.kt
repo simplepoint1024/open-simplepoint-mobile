@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import org.simplepoint.mobile.core.auth.TenantWorkspaceContext
+import org.simplepoint.mobile.core.network.MobileErrorContext
 import org.simplepoint.mobile.core.network.SimplePointHttpClient
 import org.simplepoint.mobile.core.push.IncomingNotificationAlert
 import org.simplepoint.mobile.core.push.IncomingNotificationKind
@@ -344,7 +345,7 @@ class PersonalHomeStore(
             )
             true
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(loading = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(loading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
             false
         }
     }
@@ -386,7 +387,7 @@ class PersonalHomeStore(
                 errorMessage = null
             )
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(itemsLoading = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(itemsLoading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
         }
     }
 
@@ -422,7 +423,7 @@ class PersonalHomeStore(
             runCatching { refresh(discovery, workspace) }
             Result.success(created)
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(todoActionBusy = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(todoActionBusy = false, errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT))
             Result.failure(ex)
         }
     }
@@ -457,7 +458,7 @@ class PersonalHomeStore(
             }
             Result.success(updated)
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(todoActionBusy = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(todoActionBusy = false, errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT))
             Result.failure(ex)
         }
     }
@@ -499,7 +500,7 @@ class PersonalHomeStore(
                 errorMessage = null
             )
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(todosLoading = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(todosLoading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
         }
     }
 
@@ -545,7 +546,7 @@ class PersonalHomeStore(
                 errorMessage = null
             )
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(notificationsLoading = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(notificationsLoading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
         }
     }
 
@@ -608,7 +609,7 @@ class PersonalHomeStore(
                 errorMessage = null
             )
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(personalMessagesLoading = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(personalMessagesLoading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
         }
     }
 
@@ -688,7 +689,7 @@ class PersonalHomeStore(
             )
             Result.success(updated)
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(notificationActionBusy = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(notificationActionBusy = false, errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT))
             Result.failure(ex)
         }
     }
@@ -727,7 +728,7 @@ class PersonalHomeStore(
             )
             Result.success(Unit)
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(notificationActionBusy = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(notificationActionBusy = false, errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT))
             Result.failure(ex)
         }
     }
@@ -917,7 +918,7 @@ class PersonalHomeStore(
             runCatching { refresh(discovery, workspace) }
             Result.success(created)
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(todoActionBusy = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(todoActionBusy = false, errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT))
             Result.failure(ex)
         }
     }
@@ -965,7 +966,7 @@ class PersonalHomeStore(
             runCatching { refresh(discovery, workspace) }
             Result.success(updated)
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(todoActionBusy = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(todoActionBusy = false, errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT))
             Result.failure(ex)
         }
     }
@@ -1003,7 +1004,7 @@ class PersonalHomeStore(
             runCatching { refresh(discovery, workspace) }
             Result.success(Unit)
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(todoActionBusy = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(todoActionBusy = false, errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT))
             Result.failure(ex)
         }
     }

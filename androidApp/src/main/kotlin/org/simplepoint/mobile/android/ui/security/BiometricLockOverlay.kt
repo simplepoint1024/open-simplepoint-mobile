@@ -35,6 +35,9 @@ import androidx.fragment.app.FragmentActivity
 import org.simplepoint.mobile.android.R
 import org.simplepoint.mobile.android.i18n.LocalMobileStrings
 import org.simplepoint.mobile.android.theme.LocalSimplePointTheme
+import org.simplepoint.mobile.core.i18n.MessageCatalog
+import org.simplepoint.mobile.core.network.MobileErrorContext
+import org.simplepoint.mobile.core.network.MobileErrorFormatter
 
 /** Helper wrapping AndroidX BiometricPrompt with seamless fallback to device PIN/pattern/password. */
 object DeviceBiometricHelper {
@@ -74,7 +77,7 @@ object DeviceBiometricHelper {
                         errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON &&
                         errorCode != BiometricPrompt.ERROR_CANCELED
                     ) {
-                        onError(errString.toString())
+                        onError(friendlyBiometricError(errorCode, errString.toString()))
                     }
                 }
             }
@@ -85,6 +88,21 @@ object DeviceBiometricHelper {
             .setAllowedAuthenticators(ALLOWED_AUTHENTICATORS)
             .build()
         prompt.authenticate(info)
+    }
+
+    internal fun friendlyBiometricError(errorCode: Int, rawError: String): String = when (errorCode) {
+        BiometricPrompt.ERROR_LOCKOUT -> "验证失败次数过多，请稍后再试或使用设备锁屏密码解锁"
+        BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> "生物识别已暂时锁定，请使用设备锁屏密码解锁"
+        BiometricPrompt.ERROR_NO_BIOMETRICS,
+        BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL -> "当前设备尚未设置生物识别或锁屏密码"
+        BiometricPrompt.ERROR_HW_UNAVAILABLE,
+        BiometricPrompt.ERROR_HW_NOT_PRESENT -> "当前设备生物识别功能暂不可用，请稍后重试"
+        BiometricPrompt.ERROR_TIMEOUT -> "验证超时，请重新点击解锁"
+        else -> MobileErrorFormatter.formatRawText(
+            raw = rawError,
+            catalog = MessageCatalog(),
+            context = MobileErrorContext.BIOMETRIC
+        )
     }
 }
 

@@ -20,6 +20,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.simplepoint.mobile.core.auth.TenantWorkspaceContext
 import org.simplepoint.mobile.core.crypto.Sha256Pkce
+import org.simplepoint.mobile.core.network.MobileErrorContext
 import org.simplepoint.mobile.core.network.SimplePointHttpClient
 import org.simplepoint.mobile.core.server.MobileDiscoveryDocument
 import org.simplepoint.mobile.feature.invoice.InvoiceFieldSelectionPayload
@@ -414,7 +415,7 @@ class AppFormRuntimeStore(
             )
         } catch (ex: Exception) {
             if (_state.value.requestedApplicationId != applicationId || _state.value.requestedPageId != pageId) return
-            _state.value = _state.value.copy(loading = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(loading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
         }
     }
 
@@ -516,13 +517,13 @@ class AppFormRuntimeStore(
             _state.value = if (append) {
                 _state.value.copy(
                     loadingMore = false,
-                    loadMoreError = ex.message?.takeIf { it.isNotBlank() } ?: "加载更多失败"
+                    loadMoreError = api.formatError(ex, MobileErrorContext.LOAD_MORE)
                 )
             } else {
                 _state.value.copy(
                     loading = false,
                     loadingMore = false,
-                    errorMessage = ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.LOAD)
                 )
             }
         }
@@ -685,7 +686,7 @@ class AppFormRuntimeStore(
         } catch (ex: Exception) {
             if (_state.value.editor?.recordId != recordId) return
             _state.value = _state.value.copy(
-                editor = _state.value.editor?.copy(loading = false, errorMessage = ex.message)
+                editor = _state.value.editor?.copy(loading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
             )
         }
     }
@@ -1282,7 +1283,7 @@ class AppFormRuntimeStore(
             }
         } catch (ex: Exception) {
             _state.value = _state.value.copy(
-                editor = _state.value.editor?.copy(errorMessage = ex.message)
+                editor = _state.value.editor?.copy(errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
             )
         }
     }
@@ -1632,7 +1633,7 @@ class AppFormRuntimeStore(
             hydrateEditorIfNeeded(discovery, workspace, locale)
         } catch (ex: Exception) {
             _state.value = _state.value.copy(
-                editor = _state.value.editor?.copy(previewing = false, errorMessage = ex.message)
+                editor = _state.value.editor?.copy(previewing = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
             )
         }
     }
@@ -1774,13 +1775,13 @@ class AppFormRuntimeStore(
                 referencePicker = if (append) {
                     _state.value.referencePicker?.copy(
                         loadingMore = false,
-                        loadMoreError = ex.message?.takeIf { it.isNotBlank() } ?: "加载更多失败"
+                        loadMoreError = api.formatError(ex, MobileErrorContext.LOAD_MORE)
                     )
                 } else {
                     _state.value.referencePicker?.copy(
                         loading = false,
                         loadingMore = false,
-                        errorMessage = ex.message
+                        errorMessage = api.formatError(ex, MobileErrorContext.LOAD)
                     )
                 }
             )
@@ -1870,7 +1871,7 @@ class AppFormRuntimeStore(
             _state.value = _state.value.copy(
                 identityPicker = _state.value.identityPicker?.copy(
                     loading = false,
-                    errorMessage = ex.message
+                    errorMessage = api.formatError(ex, MobileErrorContext.LOAD)
                 )
             )
         }
@@ -1926,7 +1927,7 @@ class AppFormRuntimeStore(
             )
         } catch (ex: Exception) {
             _state.value = _state.value.copy(
-                editor = _state.value.editor?.copy(uploadingAttachmentFieldId = null, errorMessage = ex.message)
+                editor = _state.value.editor?.copy(uploadingAttachmentFieldId = null, errorMessage = api.formatError(ex, MobileErrorContext.UPLOAD))
             )
             Result.failure(ex)
         }
@@ -2142,8 +2143,8 @@ class AppFormRuntimeStore(
             }
         } catch (ex: Exception) {
             updateTab {
-                if (append) it.copy(loadingMore = false, loadMoreError = ex.message?.takeIf { m -> m.isNotBlank() } ?: "加载更多失败")
-                else it.copy(loading = false, loadingMore = false, errorMessage = ex.message)
+                if (append) it.copy(loadingMore = false, loadMoreError = api.formatError(ex, MobileErrorContext.LOAD_MORE))
+                else it.copy(loading = false, loadingMore = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
             }
         }
     }
@@ -2248,7 +2249,7 @@ class AppFormRuntimeStore(
             }
         } catch (ex: Exception) {
             _state.value = _state.value.copy(
-                submissionSheet = _state.value.submissionSheet?.copy(loading = false, errorMessage = ex.message)
+                submissionSheet = _state.value.submissionSheet?.copy(loading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
             )
         }
     }
@@ -2301,7 +2302,7 @@ class AppFormRuntimeStore(
             )
         } catch (ex: Exception) {
             _state.value = _state.value.copy(
-                submissionSheet = _state.value.submissionSheet?.copy(loading = false, errorMessage = ex.message)
+                submissionSheet = _state.value.submissionSheet?.copy(loading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
             )
         }
     }
@@ -2391,7 +2392,7 @@ class AppFormRuntimeStore(
             Result.success(result)
         } catch (ex: Exception) {
             _state.value = _state.value.copy(
-                submissionSheet = _state.value.submissionSheet?.copy(submitting = false, errorMessage = ex.message)
+                submissionSheet = _state.value.submissionSheet?.copy(submitting = false, errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT))
             )
             Result.failure(ex)
         }
@@ -2486,7 +2487,7 @@ class AppFormRuntimeStore(
             Result.success(result)
         } catch (ex: Exception) {
             _state.value = _state.value.copy(
-                editor = _state.value.editor?.copy(submitting = false, errorMessage = ex.message)
+                editor = _state.value.editor?.copy(submitting = false, errorMessage = api.formatError(ex, MobileErrorContext.SUBMIT))
             )
             Result.failure(ex)
         }
@@ -3744,7 +3745,7 @@ class AppFormRuntimeStore(
                 }
             }
         }
-        throw primary.exceptionOrNull() ?: IllegalStateException("Directory unavailable")
+        throw primary.exceptionOrNull() ?: IllegalStateException("暂无法加载目录数据，请稍后重试")
     }
 
     private fun parseDirectoryArray(raw: JsonElement?, kind: IdentityDirectoryKind): List<DirectoryEntityOption> {

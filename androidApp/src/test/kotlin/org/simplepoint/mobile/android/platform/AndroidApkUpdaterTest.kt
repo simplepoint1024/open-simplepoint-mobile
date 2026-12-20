@@ -1,5 +1,7 @@
 package org.simplepoint.mobile.android.platform
 
+import androidx.biometric.BiometricPrompt
+import org.simplepoint.mobile.android.ui.security.DeviceBiometricHelper
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -31,5 +33,27 @@ class AndroidApkUpdaterTest {
         assertEquals("simplepoint-1.0.0.apk", AndroidApkUpdater.sanitizeApkFileName("simplepoint-1.0.0.apk"))
         assertEquals("evil.apk", AndroidApkUpdater.sanitizeApkFileName("../../evil"))
         assertEquals("simplepoint-update.apk", AndroidApkUpdater.sanitizeApkFileName("   "))
+    }
+
+    @Test
+    fun mapsBiometricErrorCodesToFriendlyChineseGuidance() {
+        assertTrue(
+            DeviceBiometricHelper.friendlyBiometricError(BiometricPrompt.ERROR_LOCKOUT, "Too many attempts")
+                .contains("次数过多")
+        )
+        assertTrue(
+            DeviceBiometricHelper.friendlyBiometricError(BiometricPrompt.ERROR_NO_BIOMETRICS, "No fingerprints")
+                .contains("尚未设置")
+        )
+        assertTrue(
+            DeviceBiometricHelper.friendlyBiometricError(BiometricPrompt.ERROR_TIMEOUT, "Timeout")
+                .contains("超时")
+        )
+        val fallback = DeviceBiometricHelper.friendlyBiometricError(
+            BiometricPrompt.ERROR_VENDOR,
+            "IllegalStateException: BiometricManager failed"
+        )
+        assertFalse(fallback.contains("IllegalStateException"))
+        assertTrue(fallback.contains("身份验证"))
     }
 }

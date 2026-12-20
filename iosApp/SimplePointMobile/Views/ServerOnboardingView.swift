@@ -4,6 +4,7 @@ struct ServerOnboardingView: View {
     @Environment(\.spTheme) private var theme
     @ObservedObject var controller: MobileAppController
     @State private var serverUrlInput: String = "https://"
+    @State private var showServerQrScanner: Bool = false
 
     var body: some View {
         ScrollView {
@@ -74,6 +75,23 @@ struct ServerOnboardingView: View {
                         .clipShape(RoundedRectangle(cornerRadius: theme.shapes.buttonRadius, style: .continuous))
                     }
                     .disabled(controller.connectingServer || serverUrlInput.trimmingCharacters(in: .whitespaces).isEmpty)
+
+                    Button {
+                        showServerQrScanner = true
+                    } label: {
+                        Label("扫码连接服务器", systemImage: "qrcode.viewfinder")
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .foregroundStyle(theme.palette.primary)
+                            .background(theme.palette.surfaceContainer)
+                            .clipShape(RoundedRectangle(cornerRadius: theme.shapes.buttonRadius, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: theme.shapes.buttonRadius, style: .continuous)
+                                    .stroke(theme.palette.outlineVariant, lineWidth: 1)
+                            )
+                    }
+                    .disabled(controller.connectingServer)
                 }
 
                 // Active Server PKCE Login Card
@@ -160,6 +178,23 @@ struct ServerOnboardingView: View {
             if let existing = controller.activeServer?.baseUrl, !existing.isEmpty {
                 serverUrlInput = existing
             }
+        }
+        .fullScreenCover(isPresented: $showServerQrScanner) {
+            QrScannerSheetView(
+                title: "扫码连接服务器",
+                onScanned: { raw in
+                    showServerQrScanner = false
+                    if let serverUrl = controller.extractServerUrl(from: raw), !serverUrl.isEmpty {
+                        serverUrlInput = serverUrl
+                        Task { await controller.connectServer(rawUrl: serverUrl) }
+                    } else {
+                        controller.onboardingError = "未识别到有效的 SimplePoint 服务器地址"
+                    }
+                },
+                onDismiss: {
+                    showServerQrScanner = false
+                }
+            )
         }
     }
 }

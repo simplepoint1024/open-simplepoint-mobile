@@ -13,6 +13,7 @@ import org.simplepoint.mobile.core.design.APPEARANCE_PREFERENCE_KEY
 import org.simplepoint.mobile.core.design.AppearancePreference
 import org.simplepoint.mobile.core.i18n.LocalizedText
 import org.simplepoint.mobile.core.i18n.MessageCatalog
+import org.simplepoint.mobile.core.network.MobileErrorContext
 import org.simplepoint.mobile.core.network.SimplePointHttpClient
 import org.simplepoint.mobile.core.server.MobileDiscoveryDocument
 
@@ -467,7 +468,7 @@ class WorkspaceStore(
                 )
             }
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(loading = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(loading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
         }
     }
 
@@ -551,7 +552,7 @@ class WorkspaceStore(
                 errorMessage = null
             )
         } catch (ex: Exception) {
-            _state.value = _state.value.copy(loading = false, errorMessage = ex.message)
+            _state.value = _state.value.copy(loading = false, errorMessage = api.formatError(ex, MobileErrorContext.LOAD))
         }
     }
 

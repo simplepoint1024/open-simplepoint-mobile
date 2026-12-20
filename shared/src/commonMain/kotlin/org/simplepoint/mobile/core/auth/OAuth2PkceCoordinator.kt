@@ -9,6 +9,7 @@ import io.ktor.http.Parameters
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +21,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.simplepoint.mobile.core.crypto.PkceChallenge
 import org.simplepoint.mobile.core.crypto.Sha256Pkce
+import org.simplepoint.mobile.core.i18n.MessageCatalog
+import org.simplepoint.mobile.core.network.MobileErrorFormatter
+import org.simplepoint.mobile.core.network.SimplePointApiException
 import org.simplepoint.mobile.core.server.MobileDiscoveryDocument
 
 /** Ephemeral PKCE state held in memory only while the system browser authorization tab is open. */
@@ -78,7 +82,9 @@ class OAuth2PkceCoordinator(
     private val json: Json = Json { ignoreUnknownKeys = true },
     private val platformTag: String = "kmp",
     private val appVersion: String = "1.0.0",
-    private val deviceName: String? = null
+    private val deviceName: String? = null,
+    private val messageCatalog: MessageCatalog = MessageCatalog(),
+    private val isNetworkOnline: () -> Boolean = { true }
 ) {
     private val refreshMutex = Mutex()
     private val _sessionState = MutableStateFlow<AuthSessionState>(AuthSessionState.SignedOut)
@@ -130,23 +136,28 @@ class OAuth2PkceCoordinator(
         callbackUri: String
     ): Result<AuthSessionTokens> {
         val parsed = runCatching { Url(callbackUri) }.getOrElse {
-            return Result.failure(IllegalArgumentException("回调地址格式无效"))
+            return Result.failure(IllegalArgumentException(messageCatalog.translate("oauth.error.callbackInvalid")))
         }
         val error = parsed.parameters["error"]
         if (!error.isNullOrBlank()) {
-            val desc = parsed.parameters["error_description"] ?: error
-            return Result.failure(IllegalStateException("认证未完成：$desc"))
+            val friendly = MobileErrorFormatter.formatOAuthError(
+                errorCode = error,
+                errorDescription = parsed.parameters["error_description"],
+                statusCode = null,
+                catalog = messageCatalog
+            )
+            return Result.failure(IllegalStateException(friendly))
         }
         val returnedState = parsed.parameters["state"]
         if (returnedState != pending.state) {
-            return Result.failure(IllegalStateException("OAuth state 校验失败，已拒绝本次登录"))
+            return Result.failure(IllegalStateException(messageCatalog.translate("oauth.error.stateMismatch")))
         }
         val code = parsed.parameters["code"]
         if (code.isNullOrBlank()) {
-            return Result.failure(IllegalArgumentException("授权回调缺少 code 参数"))
+            return Result.failure(IllegalArgumentException(messageCatalog.translate("oauth.error.missingCode")))
         }
 
-        val response = runCatching {
+        val response = try {
             httpClient.submitForm(
                 url = discovery.oauth.tokenEndpoint,
                 formParameters = Parameters.build {
@@ -163,14 +174,35 @@ class OAuth2PkceCoordinator(
                     header("X-SimplePoint-Device-Name", it)
                 }
             }
-        }.getOrElse { ex ->
-            return Result.failure(IllegalStateException("交换登录凭证时网络异常：${ex.message ?: "请检查网络"}", ex))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (ex: Throwable) {
+            return Result.failure(
+                MobileErrorFormatter.classifyTransportException(
+                    throwable = ex,
+                    catalog = messageCatalog,
+                    isNetworkOnline = isNetworkOnline()
+                )
+            )
         }
 
         if (!response.status.isSuccess()) {
-            return Result.failure(parseOAuthError(response.body(), response.status.value))
+            val raw = runCatching { response.body<String>() }.getOrDefault("")
+            return Result.failure(parseOAuthError(raw, response.status.value))
         }
-        val tokenBody = json.decodeFromString(OAuthTokenResponse.serializer(), response.body())
+        val tokenBody = try {
+            json.decodeFromString(OAuthTokenResponse.serializer(), response.body())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (ex: Throwable) {
+            return Result.failure(
+                MobileErrorFormatter.classifyTransportException(
+                    throwable = ex,
+                    catalog = messageCatalog,
+                    isNetworkOnline = isNetworkOnline()
+                )
+            )
+        }
         val tokens = toSessionTokens(discovery.serverId, tokenBody, previousRefreshToken = null)
         tokenStore.write(tokens)
         _sessionState.value = AuthSessionState.Authenticated(discovery.serverId, tokens)
@@ -187,7 +219,14 @@ class OAuth2PkceCoordinator(
         leewaySeconds: Long = 60L
     ): Result<String> {
         val current = tokenStore.read(discovery.serverId)
-            ?: return Result.failure(IllegalStateException("当前服务器尚未登录"))
+            ?: return Result.failure(
+                SimplePointApiException(
+                    statusCode = 401,
+                    code = "SECURITY_AUTHENTICATION_REQUIRED",
+                    messageKey = "oauth.error.notLoggedIn",
+                    userMessage = messageCatalog.translate("oauth.error.notLoggedIn")
+                )
+            )
         val nowMs = clock.now().toEpochMilliseconds()
         if (current.expiresAtEpochMs - (leewaySeconds * 1000L) > nowMs) {
             return Result.success(current.accessToken)
@@ -223,8 +262,16 @@ class OAuth2PkceCoordinator(
     ): Result<String> = refreshMutex.withLock {
         val stored = tokenStore.read(discovery.serverId)
             ?: run {
-                _sessionState.value = AuthSessionState.Expired(discovery.serverId, "会话不存在")
-                return@withLock Result.failure(IllegalStateException("会话已失效，请重新登录"))
+                val reason = messageCatalog.translate("oauth.error.expiredSession")
+                _sessionState.value = AuthSessionState.Expired(discovery.serverId, reason)
+                return@withLock Result.failure(
+                    SimplePointApiException(
+                        statusCode = 401,
+                        code = "SECURITY_AUTHENTICATION_REQUIRED",
+                        messageKey = "error.unauthorized",
+                        userMessage = messageCatalog.translate("error.unauthorized")
+                    )
+                )
             }
 
         // Another concurrent request already rotated the token while we waited for the lock.
@@ -237,11 +284,19 @@ class OAuth2PkceCoordinator(
         val refreshToken = stored.refreshToken
         if (refreshToken.isNullOrBlank()) {
             tokenStore.clear(discovery.serverId)
-            _sessionState.value = AuthSessionState.Expired(discovery.serverId, "缺少刷新令牌")
-            return@withLock Result.failure(IllegalStateException("登录状态已过期，请重新登录"))
+            val reason = messageCatalog.translate("oauth.error.expiredSession")
+            _sessionState.value = AuthSessionState.Expired(discovery.serverId, reason)
+            return@withLock Result.failure(
+                SimplePointApiException(
+                    statusCode = 401,
+                    code = "SECURITY_AUTHENTICATION_REQUIRED",
+                    messageKey = "error.unauthorized",
+                    userMessage = messageCatalog.translate("error.unauthorized")
+                )
+            )
         }
 
-        val response = runCatching {
+        val response = try {
             httpClient.submitForm(
                 url = discovery.oauth.tokenEndpoint,
                 formParameters = Parameters.build {
@@ -256,10 +311,16 @@ class OAuth2PkceCoordinator(
                     header("X-SimplePoint-Device-Name", it)
                 }
             }
-        }.getOrElse { ex ->
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (ex: Throwable) {
             // Transient network failure must NEVER clear stored refresh tokens or sign the user out.
             return@withLock Result.failure(
-                IllegalStateException("刷新登录态时网络异常，已保留本地会话：${ex.message ?: "请检查网络"}", ex)
+                MobileErrorFormatter.classifyTransportException(
+                    throwable = ex,
+                    catalog = messageCatalog,
+                    isNetworkOnline = isNetworkOnline()
+                )
             )
         }
 
@@ -268,12 +329,27 @@ class OAuth2PkceCoordinator(
             val err = parseOAuthError(raw, response.status.value)
             if (response.status.value == 400 || response.status.value == 401) {
                 tokenStore.clear(discovery.serverId)
-                _sessionState.value = AuthSessionState.Expired(discovery.serverId, err.message ?: "刷新失败")
+                _sessionState.value = AuthSessionState.Expired(
+                    discovery.serverId,
+                    messageCatalog.translate("oauth.error.expiredSession")
+                )
             }
             return@withLock Result.failure(err)
         }
 
-        val tokenBody = json.decodeFromString(OAuthTokenResponse.serializer(), response.body())
+        val tokenBody = try {
+            json.decodeFromString(OAuthTokenResponse.serializer(), response.body())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (ex: Throwable) {
+            return@withLock Result.failure(
+                MobileErrorFormatter.classifyTransportException(
+                    throwable = ex,
+                    catalog = messageCatalog,
+                    isNetworkOnline = isNetworkOnline()
+                )
+            )
+        }
         val rotated = toSessionTokens(discovery.serverId, tokenBody, previousRefreshToken = refreshToken)
         tokenStore.write(rotated)
         _sessionState.value = AuthSessionState.Authenticated(discovery.serverId, rotated)
@@ -335,11 +411,19 @@ class OAuth2PkceCoordinator(
         )
     }
 
-    private fun parseOAuthError(rawBody: String, statusCode: Int): IllegalStateException {
+    private fun parseOAuthError(rawBody: String, statusCode: Int): SimplePointApiException {
         val parsed = runCatching { json.decodeFromString(OAuthErrorResponse.serializer(), rawBody) }.getOrNull()
-        val detail = parsed?.errorDescription?.takeIf { it.isNotBlank() }
-            ?: parsed?.error?.takeIf { it.isNotBlank() }
-            ?: "HTTP $statusCode"
-        return IllegalStateException("OAuth 认证失败：$detail")
+        val friendly = MobileErrorFormatter.formatOAuthError(
+            errorCode = parsed?.error,
+            errorDescription = parsed?.errorDescription,
+            statusCode = statusCode,
+            catalog = messageCatalog
+        )
+        return SimplePointApiException(
+            statusCode = statusCode,
+            code = parsed?.error ?: "HTTP_$statusCode",
+            messageKey = null,
+            userMessage = friendly
+        )
     }
 }

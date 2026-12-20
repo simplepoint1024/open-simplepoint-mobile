@@ -10,6 +10,9 @@ struct MainShellView: View {
     @State private var showAnalyticsSheet: Bool = false
     @State private var showAttendanceSheet: Bool = false
     @State private var showInvoiceWalletSheet: Bool = false
+    @State private var showGlobalSearchSheet: Bool = false
+    @State private var showQrScannerSheet: Bool = false
+    @State private var scannedPlainText: String? = nil
 
     var body: some View {
         NavigationStack {
@@ -47,6 +50,39 @@ struct MainShellView: View {
                                     .foregroundStyle(theme.palette.onSurfaceVariant)
                             }
                         }
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    HStack(spacing: 4) {
+                        Button {
+                            showGlobalSearchSheet = true
+                        } label: {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundStyle(theme.palette.onSurfaceVariant)
+                        }
+                        .accessibilityLabel("全局搜索")
+
+                        Menu {
+                            Button {
+                                showQrScannerSheet = true
+                            } label: {
+                                Label("扫一扫", systemImage: "qrcode.viewfinder")
+                            }
+
+                            if controller.hasAttendanceAccess {
+                                Button {
+                                    showAttendanceSheet = true
+                                    Task { await controller.refreshAttendance() }
+                                } label: {
+                                    Label("考勤打卡", systemImage: "location.circle")
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .foregroundStyle(theme.palette.onSurfaceVariant)
+                                .padding(.leading, 4)
+                        }
+                        .accessibilityLabel("更多操作")
                     }
                 }
             }
@@ -100,6 +136,86 @@ struct MainShellView: View {
             InvoiceWalletView(controller: controller) {
                 showInvoiceWalletSheet = false
             }
+        }
+        .fullScreenCover(isPresented: $showGlobalSearchSheet) {
+            GlobalSearchSheetView(
+                controller: controller,
+                onDismiss: { showGlobalSearchSheet = false },
+                onOpenApp: { app in
+                    if let appId = app.applicationId, let pageId = app.pageId {
+                        Task { await controller.openPublishedPage(applicationId: appId, pageId: pageId) }
+                    } else if let path = app.path {
+                        Task { await routeQrOrPath(path) }
+                    }
+                },
+                onOpenWorkflowTask: { task in
+                    if controller.visibleTabs.contains(.workflow) {
+                        controller.activeTab = .workflow
+                    }
+                    Task { await controller.openWorkflowTaskById(task.id) }
+                },
+                onOpenWorkflowInstance: { inst in
+                    if controller.visibleTabs.contains(.workflow) {
+                        controller.activeTab = .workflow
+                    }
+                    Task { await controller.openWorkflowInstanceById(inst.id) }
+                },
+                onOpenMember: { member in
+                    if controller.visibleTabs.contains(.contacts) {
+                        controller.activeTab = .contacts
+                        Task {
+                            await controller.selectContactsSection("ORGANIZATION")
+                            await controller.searchContactsMembers(member.name)
+                        }
+                    }
+                },
+                onOpenExternalContact: { contact in
+                    if controller.visibleTabs.contains(.contacts) {
+                        controller.activeTab = .contacts
+                        Task {
+                            await controller.selectContactsSection("EXTERNAL")
+                            await controller.searchContactsExternal(contact.name)
+                        }
+                    }
+                },
+                onOpenTodo: { todo in
+                    if let link = todo.linkPath, !link.isEmpty {
+                        Task { await routeQrOrPath(link) }
+                    } else {
+                        controller.activeTab = .home
+                    }
+                }
+            )
+        }
+        .fullScreenCover(isPresented: $showQrScannerSheet) {
+            QrScannerSheetView(
+                title: "扫描二维码 / 条形码",
+                onScanned: { raw in
+                    showQrScannerSheet = false
+                    Task { await routeQrOrPath(raw) }
+                },
+                onDismiss: {
+                    showQrScannerSheet = false
+                }
+            )
+        }
+        .alert("扫码结果", isPresented: Binding(
+            get: { scannedPlainText != nil },
+            set: { if !$0 { scannedPlainText = nil } }
+        )) {
+            if let value = scannedPlainText {
+                Button("复制内容") {
+                    #if canImport(UIKit)
+                    UIPasteboard.general.string = value
+                    #endif
+                    scannedPlainText = nil
+                }
+            }
+            Button("关闭", role: .cancel) {
+                scannedPlainText = nil
+            }
+        } message: {
+            Text(scannedPlainText ?? "")
         }
         .fullScreenCover(isPresented: Binding(
             get: { controller.appRuntimePageOpen },
@@ -221,12 +337,8 @@ struct MainShellView: View {
                     Task { await controller.refreshInvoiceWallet() }
                 },
                 onOpenRoute: { path in
-                    if path?.contains("invoice") == true && controller.hasInvoiceAccess {
-                        showInvoiceWalletSheet = true
-                        Task { await controller.refreshInvoiceWallet() }
-                    } else if path?.contains("workflow") == true && controller.visibleTabs.contains(.workflow) {
-                        controller.activeTab = .workflow
-                    }
+                    guard let path, !path.isEmpty else { return }
+                    Task { await routeQrOrPath(path) }
                 }
             )
         case .workflow:
@@ -240,6 +352,34 @@ struct MainShellView: View {
         case .profile:
             ProfileSettingsView(controller: controller)
         }
+    }
+
+    @MainActor
+    private func routeQrOrPath(_ raw: String) async {
+        await controller.handleScannedQrPayload(
+            raw,
+            onOpenAnalytics: { dashboardId in
+                showAnalyticsSheet = true
+                Task {
+                    if let dashboardId, !dashboardId.isEmpty {
+                        await controller.selectAnalyticsDashboard(dashboardId)
+                    } else {
+                        await controller.refreshAnalytics()
+                    }
+                }
+            },
+            onOpenAttendance: {
+                showAttendanceSheet = true
+                Task { await controller.refreshAttendance() }
+            },
+            onOpenInvoiceWallet: {
+                showInvoiceWalletSheet = true
+                Task { await controller.refreshInvoiceWallet() }
+            },
+            onPlainValue: { plain in
+                scannedPlainText = plain
+            }
+        )
     }
 }
 

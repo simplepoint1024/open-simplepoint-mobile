@@ -11,6 +11,7 @@ import org.simplepoint.mobile.core.auth.VaultBackedSecureTokenStore
 import org.simplepoint.mobile.core.i18n.MessageCatalog
 import org.simplepoint.mobile.core.location.GeoCoordinateMath
 import org.simplepoint.mobile.core.location.LocationFix
+import org.simplepoint.mobile.core.network.MobileErrorContext
 import org.simplepoint.mobile.core.network.createPlatformHttpClient
 import org.simplepoint.mobile.core.network.createPlatformStreamHttpClient
 import org.simplepoint.mobile.core.network.defaultSimplePointJson
@@ -117,6 +118,16 @@ object IosRuntimeBridge {
 
     fun availableAppUpdate(runtime: SimplePointMobileRuntime): MobileAppReleaseMetadata? =
         runtime.availableAppUpdate.value
+
+    fun formatRawErrorMessage(
+        runtime: SimplePointMobileRuntime,
+        rawMessage: String?,
+        contextName: String = "GENERAL"
+    ): String {
+        val ctx = MobileErrorContext.entries.firstOrNull { it.name.equals(contextName.trim(), ignoreCase = true) }
+            ?: MobileErrorContext.GENERAL
+        return runtime.formatRawError(rawMessage, ctx)
+    }
 
     suspend fun restoreLocalSession(runtime: SimplePointMobileRuntime): IosRestoreResult =
         IosRestoreResult(restored = runtime.restoreLocalSessionOnLaunch())

@@ -6,7 +6,11 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
+import org.simplepoint.mobile.core.i18n.MessageCatalog
+import org.simplepoint.mobile.core.network.MobileErrorContext
+import org.simplepoint.mobile.core.network.MobileErrorFormatter
 
 /** Discovery path shared across gateway and standalone SimplePoint deployments. */
 const val MOBILE_DISCOVERY_PATH: String = "/.well-known/simplepoint-mobile"
@@ -47,7 +51,9 @@ class ServerDiscoveryClient(
     private val httpClient: HttpClient,
     private val currentAppVersion: String = "1.0.0",
     private val allowInsecureHttp: Boolean = false,
-    private val json: Json = DEFAULT_JSON
+    private val json: Json = DEFAULT_JSON,
+    private val messageCatalog: MessageCatalog = MessageCatalog(),
+    private val isNetworkOnline: () -> Boolean = { true }
 ) {
 
     /**
@@ -92,76 +98,68 @@ class ServerDiscoveryClient(
                 val code = response.status.value
                 val detail = when (code) {
                     401, 404 ->
-                        "实例发现失败（HTTP $code）：目标服务器尚未部署或未放行移动端发现接口（$MOBILE_DISCOVERY_PATH），请先将后端升级至支持移动端的最新版本"
+                        "该服务器暂未启用移动端接入支持（未开放 $MOBILE_DISCOVERY_PATH），请联系管理员确认服务器地址或升级服务端版本"
+                    502, 503 ->
+                        messageCatalog.translate("error.badGateway")
+                    504 ->
+                        messageCatalog.translate("error.gatewayTimeout")
+                    in 500..599 ->
+                        messageCatalog.translate("error.server")
                     else ->
-                        "实例发现失败（HTTP $code），请确认后端服务正常运行并已启用移动端支持"
+                        messageCatalog.translate("error.context.serverConnect")
                 }
                 return ServerDiscoveryResult.Failure("HTTP_$code", detail)
             }
             val rawText = response.body<String>()
             val doc = json.decodeFromString(MobileDiscoveryDocument.serializer(), rawText)
             validateDocument(doc)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (ex: Exception) {
             classifyDiscoveryException(ex)
         }
     }
 
     private fun classifyDiscoveryException(ex: Exception): ServerDiscoveryResult.Failure {
-        val raw = buildString {
-            var cur: Throwable? = ex
-            while (cur != null) {
-                append(cur::class.simpleName).append(": ").append(cur.message.orEmpty()).append(' ')
-                cur = cur.cause
-            }
+        val classified = MobileErrorFormatter.classifyTransportException(
+            throwable = ex,
+            catalog = messageCatalog,
+            isNetworkOnline = isNetworkOnline(),
+            connectMode = true
+        )
+        val normalizedCode = when (classified.code) {
+            "TLS_UNTRUSTED_CERT", "CLEARTEXT_BLOCKED", "DNS_FAILED", "NETWORK_OFFLINE",
+            "CONNECTION_REFUSED", "CONNECTION_RESET", "BAD_RESPONSE" -> classified.code
+            "NETWORK_TIMEOUT" -> "TIMEOUT"
+            else -> "DISCOVERY_ERROR"
         }
-        val lower = raw.lowercase()
-        return when {
-            lower.contains("certpath") ||
-                lower.contains("trust anchor") ||
-                lower.contains("sslhandshake") ||
-                lower.contains("pkix") ||
-                lower.contains("certificate") ->
-                ServerDiscoveryResult.Failure(
-                    "TLS_UNTRUSTED_CERT",
-                    "HTTPS 证书不受系统信任：若服务器使用自签或企业私有 CA，请先在手机「设置 → 安全 → 加密与凭据 → 安装证书 → CA 证书」安装根证书后重试，或换用受信任的 HTTPS 证书"
-                )
-            lower.contains("cleartext") ->
-                ServerDiscoveryResult.Failure(
-                    "CLEARTEXT_BLOCKED",
-                    "系统已拦截明文 HTTP 连接，请改用 HTTPS 地址"
-                )
-            lower.contains("unknownhost") || lower.contains("unresolved") ->
-                ServerDiscoveryResult.Failure(
-                    "DNS_FAILED",
-                    "域名解析失败，请检查服务器地址或当前网络（内网域名请确认已连接 VPN/内网 DNS）"
-                )
-            lower.contains("timeout") || lower.contains("timed out") ->
-                ServerDiscoveryResult.Failure(
-                    "TIMEOUT",
-                    "连接服务器超时，请检查端口放行状态与网络连通性"
-                )
-            else ->
-                ServerDiscoveryResult.Failure(
-                    "DISCOVERY_ERROR",
-                    ex.message?.takeIf { it.isNotBlank() } ?: "无法连接目标服务器，请检查网络或证书配置"
-                )
+        val msg = if (normalizedCode == "DISCOVERY_ERROR") {
+            MobileErrorFormatter.format(
+                throwable = ex,
+                catalog = messageCatalog,
+                context = MobileErrorContext.SERVER_CONNECT,
+                isNetworkOnline = isNetworkOnline()
+            )
+        } else {
+            classified.userMessage
         }
+        return ServerDiscoveryResult.Failure(normalizedCode, msg)
     }
 
     private fun validateDocument(doc: MobileDiscoveryDocument): ServerDiscoveryResult {
         if (doc.schemaVersion != "1") {
             return ServerDiscoveryResult.Failure(
                 "UNSUPPORTED_SCHEMA",
-                "不支持的移动端发现协议版本：${doc.schemaVersion}"
+                "当前客户端暂不支持该服务器版本，请更新客户端或联系管理员"
             )
         }
         if (doc.serverId.isBlank() || doc.apiBaseUrl.isBlank() || doc.oauth.clientId.isBlank()) {
-            return ServerDiscoveryResult.Failure("MALFORMED_DISCOVERY", "服务端发现文档缺少关键字段")
+            return ServerDiscoveryResult.Failure("MALFORMED_DISCOVERY", "服务器配置信息不完整，请联系管理员核对移动端设置")
         }
         if (!doc.oauth.pkceRequired || !doc.capabilities.bearerApi) {
             return ServerDiscoveryResult.Failure(
                 "INCOMPATIBLE_SECURITY",
-                "目标服务器未启用 OAuth 2.1 PKCE 或 Bearer API 支持"
+                "该服务器尚未开启移动端安全认证支持，请联系管理员开启后重试"
             )
         }
         if (!SemVer.isAtLeast(currentAppVersion, doc.minSupportedAppVersion)) {

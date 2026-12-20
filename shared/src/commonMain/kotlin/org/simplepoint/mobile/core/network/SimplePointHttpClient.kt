@@ -67,7 +67,8 @@ class SimplePointHttpClient(
         encodeDefaults = true
         coerceInputValues = true
     },
-    private val streamHttpClient: HttpClient = httpClient
+    private val streamHttpClient: HttpClient = httpClient,
+    private val isNetworkOnline: () -> Boolean = { true }
 ) {
     private val contextIdMutex = Mutex()
     private val contextIdCache = mutableMapOf<String, String>()
@@ -78,6 +79,28 @@ class SimplePointHttpClient(
 
     /** Shared message catalog holding server-synchronized and built-in translations. */
     val i18nCatalog: MessageCatalog get() = messageCatalog
+
+    /** Formats any runtime or network [Throwable] into localized, user-friendly text. */
+    fun formatError(
+        throwable: Throwable?,
+        context: MobileErrorContext = MobileErrorContext.GENERAL
+    ): String = MobileErrorFormatter.format(
+        throwable = throwable,
+        catalog = messageCatalog,
+        context = context,
+        isNetworkOnline = isNetworkOnline()
+    )
+
+    /** Sanitizes a raw server/platform diagnostic string into localized, user-friendly text. */
+    fun formatRawError(
+        raw: String?,
+        context: MobileErrorContext = MobileErrorContext.GENERAL
+    ): String = MobileErrorFormatter.formatRawText(
+        raw = raw,
+        catalog = messageCatalog,
+        context = context,
+        isNetworkOnline = isNetworkOnline()
+    )
 
     /**
      * Ensures global i18n messages and the requested namespaces are loaded from the active server
@@ -368,13 +391,7 @@ class SimplePointHttpClient(
         }
         val roleId = if (requiresTenant) workspace?.roleId?.trim()?.takeIf { it.isNotEmpty() } else null
         val accessToken = authCoordinator.getValidAccessToken(discovery).getOrElse { ex ->
-            throw SimplePointApiException(
-                statusCode = 401,
-                code = "SECURITY_AUTHENTICATION_REQUIRED",
-                messageKey = "common.error.authenticationRequired",
-                userMessage = messageCatalog.translate("common.error.authenticationRequired"),
-                cause = ex
-            )
+            rethrowAccessTokenFailure(ex)
         }
         val contextId = if (requiresTenant && tenantId != null) {
             workspace?.contextId?.takeIf { it.isNotBlank() }
@@ -416,18 +433,18 @@ class SimplePointHttpClient(
             )
         }
 
-        var response = sendUpload(accessToken)
+        var response = runTransport { sendUpload(accessToken) }
         if (response.status.value == 401) {
             val refreshed = authCoordinator.forceRefresh(discovery, failedAccessToken = accessToken)
             if (refreshed.isSuccess) {
-                response = sendUpload(refreshed.getOrThrow())
+                response = runTransport { sendUpload(refreshed.getOrThrow()) }
             }
         }
         if (!response.status.isSuccess()) {
-            throw toApiException(response)
+            throw toApiException(response, MobileErrorContext.UPLOAD)
         }
-        val rawBody: String = response.body()
-        return json.decodeFromString(deserializer, rawBody)
+        val rawBody: String = runTransport { response.body() }
+        return runTransport { json.decodeFromString(deserializer, rawBody) }
     }
 
     /** Downloads raw binary content (e.g. attachments from `/common/object-storage/objects/{id}/content`). */
@@ -441,13 +458,7 @@ class SimplePointHttpClient(
         val tenantId = workspace?.tenantId?.trim()?.takeIf { it.isNotEmpty() }
         val roleId = if (requiresTenant) workspace?.roleId?.trim()?.takeIf { it.isNotEmpty() } else null
         val accessToken = authCoordinator.getValidAccessToken(discovery).getOrElse { ex ->
-            throw SimplePointApiException(
-                statusCode = 401,
-                code = "SECURITY_AUTHENTICATION_REQUIRED",
-                messageKey = "common.error.authenticationRequired",
-                userMessage = messageCatalog.translate("common.error.authenticationRequired"),
-                cause = ex
-            )
+            rethrowAccessTokenFailure(ex)
         }
         val contextId = if (requiresTenant && tenantId != null) {
             workspace?.contextId?.takeIf { it.isNotBlank() }
@@ -473,17 +484,17 @@ class SimplePointHttpClient(
             queryParams.forEach { (k, v) -> if (v != null) parameter(k, v) }
         }
 
-        var response = sendDownload(accessToken)
+        var response = runTransport { sendDownload(accessToken) }
         if (response.status.value == 401) {
             val refreshed = authCoordinator.forceRefresh(discovery, failedAccessToken = accessToken)
             if (refreshed.isSuccess) {
-                response = sendDownload(refreshed.getOrThrow())
+                response = runTransport { sendDownload(refreshed.getOrThrow()) }
             }
         }
         if (!response.status.isSuccess()) {
-            throw toApiException(response)
+            throw toApiException(response, MobileErrorContext.DOWNLOAD)
         }
-        return response.body()
+        return runTransport { response.body() }
     }
 
     /**
@@ -710,7 +721,7 @@ class SimplePointHttpClient(
             queryParams = queryParams,
             retryableOn401 = retryableOn401
         )
-        return json.decodeFromString(deserializer, rawBody)
+        return runTransport { json.decodeFromString(deserializer, rawBody) }
     }
 
     private suspend fun executeRaw(
@@ -735,13 +746,7 @@ class SimplePointHttpClient(
         val roleId = if (requiresTenant) workspace?.roleId?.trim()?.takeIf { it.isNotEmpty() } else null
 
         val accessToken = authCoordinator.getValidAccessToken(discovery).getOrElse { ex ->
-            throw SimplePointApiException(
-                statusCode = 401,
-                code = "SECURITY_AUTHENTICATION_REQUIRED",
-                messageKey = "common.error.authenticationRequired",
-                userMessage = messageCatalog.translate("common.error.authenticationRequired"),
-                cause = ex
-            )
+            rethrowAccessTokenFailure(ex)
         }
 
         val contextId = if (requiresTenant && tenantId != null) {
@@ -751,40 +756,49 @@ class SimplePointHttpClient(
             null
         }
 
-        var response = sendOnce(
-            discovery = discovery,
-            method = method,
-            path = path,
-            accessToken = accessToken,
-            tenantId = if (requiresTenant) tenantId else null,
-            roleId = roleId,
-            contextId = contextId,
-            serializedBody = serializedBody,
-            queryParams = queryParams
-        )
+        var response = runTransport {
+            sendOnce(
+                discovery = discovery,
+                method = method,
+                path = path,
+                accessToken = accessToken,
+                tenantId = if (requiresTenant) tenantId else null,
+                roleId = roleId,
+                contextId = contextId,
+                serializedBody = serializedBody,
+                queryParams = queryParams
+            )
+        }
 
         if (response.status.value == 401 && retryableOn401) {
             val refreshed = authCoordinator.forceRefresh(discovery, failedAccessToken = accessToken)
             if (refreshed.isSuccess) {
                 val newToken = refreshed.getOrThrow()
-                response = sendOnce(
-                    discovery = discovery,
-                    method = method,
-                    path = path,
-                    accessToken = newToken,
-                    tenantId = if (requiresTenant) tenantId else null,
-                    roleId = roleId,
-                    contextId = contextId,
-                    serializedBody = serializedBody,
-                    queryParams = queryParams
-                )
+                response = runTransport {
+                    sendOnce(
+                        discovery = discovery,
+                        method = method,
+                        path = path,
+                        accessToken = newToken,
+                        tenantId = if (requiresTenant) tenantId else null,
+                        roleId = roleId,
+                        contextId = contextId,
+                        serializedBody = serializedBody,
+                        queryParams = queryParams
+                    )
+                }
+            } else {
+                val refreshErr = refreshed.exceptionOrNull()
+                if (refreshErr is SimplePointApiException && refreshErr.isNetworkError) {
+                    throw refreshErr
+                }
             }
         }
 
         if (!response.status.isSuccess()) {
             throw toApiException(response)
         }
-        return response.body()
+        return runTransport { response.body() }
     }
 
     private suspend fun ensureContextId(
@@ -861,39 +875,55 @@ class SimplePointHttpClient(
         }
     }
 
-    private suspend fun toApiException(response: HttpResponse): SimplePointApiException {
+    private inline fun <T> runTransport(block: () -> T): T = try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (apiEx: SimplePointApiException) {
+        throw apiEx
+    } catch (ex: Throwable) {
+        throw MobileErrorFormatter.classifyTransportException(
+            throwable = ex,
+            catalog = messageCatalog,
+            isNetworkOnline = isNetworkOnline()
+        )
+    }
+
+    private fun rethrowAccessTokenFailure(ex: Throwable): Nothing {
+        if (ex is SimplePointApiException) {
+            throw ex
+        }
+        if (!isNetworkOnline()) {
+            throw MobileErrorFormatter.classifyTransportException(
+                throwable = ex,
+                catalog = messageCatalog,
+                isNetworkOnline = false
+            )
+        }
+        throw SimplePointApiException(
+            statusCode = 401,
+            code = "SECURITY_AUTHENTICATION_REQUIRED",
+            messageKey = "common.error.authenticationRequired",
+            userMessage = messageCatalog.translate("common.error.authenticationRequired"),
+            cause = ex
+        )
+    }
+
+    private suspend fun toApiException(
+        response: HttpResponse,
+        context: MobileErrorContext = MobileErrorContext.GENERAL
+    ): SimplePointApiException {
         val status = response.status.value
         val raw = runCatching { response.body<String>() }.getOrNull().orEmpty()
-        val envelope = runCatching { json.decodeFromString(ApiErrorEnvelope.serializer(), raw) }.getOrNull()
-        val fallbackKey = when (status) {
-            401 -> "error.unauthorized"
-            403 -> "error.forbidden"
-            404 -> "error.notFound"
-            409 -> "error.conflict"
-            429 -> "error.tooManyRequests"
-            in 500..599 -> "error.server"
-            else -> null
-        }
-        val userMessage = when {
-            !envelope?.messageKey.isNullOrBlank() ->
-                messageCatalog.translate(envelope?.messageKey, envelope?.message)
-            !envelope?.message.isNullOrBlank() ->
-                envelope!!.message!!
-            fallbackKey != null ->
-                messageCatalog.translate(fallbackKey)
-            else ->
-                messageCatalog.translate(null)
-        }
-        val requestId = envelope?.requestId
-            ?: response.headers["X-Request-Id"]
+        val requestId = response.headers["X-Request-Id"]
             ?: response.headers["X-Trace-Id"]
-        return SimplePointApiException(
+        return MobileErrorFormatter.fromHttpResponse(
             statusCode = status,
-            code = envelope?.code,
-            messageKey = envelope?.messageKey ?: fallbackKey,
-            userMessage = userMessage,
-            fieldErrors = envelope?.fieldErrors.orEmpty(),
-            requestId = requestId
+            rawBody = raw,
+            catalog = messageCatalog,
+            json = json,
+            requestId = requestId,
+            context = context
         )
     }
 }

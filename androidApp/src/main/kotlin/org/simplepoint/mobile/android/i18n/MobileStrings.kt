@@ -423,6 +423,7 @@ interface MobileStrings {
     val contactsMemberCountSuffix: String
 
     // P0/P1 Security, Scanner, Search, Offline, Todos, Signature, Batch Approval, Release Update
+    val moreActions: String
     val scanQrAction: String
     val close: String
     val scanQrConnectServer: String
@@ -1163,6 +1164,7 @@ interface MobileStrings {
             override val contactsSubDepartments: String = "组织架构"
             override val contactsMemberCountSuffix: String = "人"
 
+            override val moreActions: String = "更多操作"
             override val scanQrAction: String = "扫一扫"
             override val close: String = "关闭"
             override val scanQrConnectServer: String = "扫码连接服务器"
@@ -1784,6 +1786,7 @@ interface MobileStrings {
             override val contactsSubDepartments: String = "Departments"
             override val contactsMemberCountSuffix: String = ""
 
+            override val moreActions: String = "More"
             override val scanQrAction: String = "Scan"
             override val close: String = "Close"
             override val scanQrConnectServer: String = "Scan Server QR"
@@ -2405,6 +2408,7 @@ interface MobileStrings {
             override val contactsSubDepartments: String = "組織階層"
             override val contactsMemberCountSuffix: String = "名"
 
+            override val moreActions: String = "その他"
             override val scanQrAction: String = "スキャン"
             override val close: String = "閉じる"
             override val scanQrConnectServer: String = "QRコードで接続"

@@ -25,6 +25,8 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Search
@@ -32,6 +34,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -386,6 +390,7 @@ fun MainShellScreen(
     var personalCenterOverlay by remember { mutableStateOf<PersonalCenterOverlayRequest?>(null) }
     var scannedPlainText by remember { mutableStateOf<String?>(null) }
     var showTenantSheet by remember { mutableStateOf(false) }
+    var showTopMoreMenu by remember { mutableStateOf(false) }
     val hasAttendanceAccess = serverState.activeDiscovery?.capabilities?.attendance == true
     val hasInvoiceAccess = serverState.activeDiscovery?.capabilities?.invoice == true &&
         !workspaceState.workspaceContext?.tenantId.isNullOrBlank()
@@ -1094,6 +1099,9 @@ fun MainShellScreen(
                         titleContentColor = sp.onSurfaceColor
                     ),
                     actions = {
+                        val topMoreActions = remember(hasAttendanceAccess) {
+                            buildTopBarMoreMenuActions(hasAttendanceAccess)
+                        }
                         IconButton(onClick = { showGlobalSearchOverlay = true }) {
                             Icon(
                                 imageVector = Icons.Outlined.Search,
@@ -1101,21 +1109,76 @@ fun MainShellScreen(
                                 tint = sp.onSurfaceVariantColor
                             )
                         }
-                        IconButton(
-                            onClick = {
-                                onRequestQrScan { raw ->
-                                    when (val parsed = MobileQrRouter.parse(raw)) {
-                                        is MobileQrAction.PlainValue -> scannedPlainText = parsed.value
-                                        else -> handleRouteOrQrPayload(raw)
+                        Box {
+                            IconButton(onClick = { showTopMoreMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.MoreVert,
+                                    contentDescription = tr.moreActions,
+                                    tint = sp.onSurfaceVariantColor
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showTopMoreMenu,
+                                onDismissRequest = { showTopMoreMenu = false },
+                                containerColor = sp.surfaceColor,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(0.5.dp, sp.outlineVariantColor)
+                            ) {
+                                topMoreActions.forEach { action ->
+                                    when (action) {
+                                        TopBarMoreMenuAction.SCAN_QR -> {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = tr.scanQrAction,
+                                                        color = sp.onSurfaceColor
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.QrCodeScanner,
+                                                        contentDescription = null,
+                                                        tint = sp.onSurfaceVariantColor,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showTopMoreMenu = false
+                                                    onRequestQrScan { raw ->
+                                                        when (val parsed = MobileQrRouter.parse(raw)) {
+                                                            is MobileQrAction.PlainValue -> scannedPlainText = parsed.value
+                                                            else -> handleRouteOrQrPayload(raw)
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        }
+                                        TopBarMoreMenuAction.ATTENDANCE -> {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = tr.attendanceTitle,
+                                                        color = sp.onSurfaceColor
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.MyLocation,
+                                                        contentDescription = null,
+                                                        tint = sp.onSurfaceVariantColor,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showTopMoreMenu = false
+                                                    showAttendanceOverlay = true
+                                                    onRefreshAttendance(false)
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.QrCodeScanner,
-                                contentDescription = tr.scanQrAction,
-                                tint = sp.onSurfaceVariantColor
-                            )
                         }
                     }
                 )
@@ -1480,3 +1543,16 @@ private data class PersonalCenterOverlayRequest(
     val notificationId: String? = null,
     val notificationKind: String? = null
 )
+
+internal enum class TopBarMoreMenuAction {
+    SCAN_QR,
+    ATTENDANCE
+}
+
+internal fun buildTopBarMoreMenuActions(hasAttendanceAccess: Boolean): List<TopBarMoreMenuAction> =
+    buildList {
+        add(TopBarMoreMenuAction.SCAN_QR)
+        if (hasAttendanceAccess) {
+            add(TopBarMoreMenuAction.ATTENDANCE)
+        }
+    }
