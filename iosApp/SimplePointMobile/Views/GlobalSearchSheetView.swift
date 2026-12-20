@@ -6,6 +6,8 @@ struct GlobalSearchSheetView: View {
     @Environment(\.spTheme) private var theme
     @ObservedObject var controller: MobileAppController
     let onDismiss: () -> Void
+    let onOpenServerHit: (GlobalServerSearchHitItem) -> Void
+    let onAskAi: (String) -> Void
     let onOpenApp: (PublishedAppItem) -> Void
     let onOpenWorkflowTask: (WorkflowTaskItem) -> Void
     let onOpenWorkflowInstance: (WorkflowInstanceItem) -> Void
@@ -17,8 +19,13 @@ struct GlobalSearchSheetView: View {
     @State private var searchTask: Task<Void, Never>?
     @FocusState private var searchFocused: Bool
 
+    private var serverHitCount: Int {
+        controller.globalSearchServerCategories.reduce(0) { $0 + $1.items.count }
+    }
+
     private var totalHits: Int {
-        controller.globalSearchApps.count
+        serverHitCount
+            + controller.globalSearchApps.count
             + controller.globalSearchWorkflowTasks.count
             + controller.globalSearchWorkflowInstances.count
             + controller.globalSearchMembers.count
@@ -72,21 +79,63 @@ struct GlobalSearchSheetView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         let trimmed = queryText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+                        if controller.hasAiAccess {
+                            Button {
+                                onDismiss()
+                                onAskAi(trimmed)
+                            } label: {
+                                SimplePointCard {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "sparkles")
+                                            .foregroundStyle(theme.palette.primary)
+                                        Text(trimmed.isEmpty ? "直接向 AI 全局助手提问" : "交给 AI 助手深度分析：「\(trimmed)」")
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(theme.palette.onSurface)
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption2)
+                                            .foregroundStyle(theme.palette.primary)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+
                         if trimmed.isEmpty {
                             SimplePointEmptyState(
                                 title: "输入关键词开始全局搜索",
-                                subtitle: "支持按名称或关键词快速检索已授权业务应用、审批单据、通讯录与个人待办",
+                                subtitle: "支持检索规章制度、通知公告、新闻动态、通讯录、审批单据、知识库与业务应用",
                                 systemImage: "magnifyingglass"
                             )
-                            .padding(.top, 28)
+                            .padding(.top, 20)
                         } else if !controller.globalSearchLoading && totalHits == 0 {
                             SimplePointEmptyState(
                                 title: "未找到匹配结果",
-                                subtitle: "请尝试更换关键词，或检查当前工作空间权限范围",
+                                subtitle: "请尝试更换关键词，或点击上方交给 AI 助手分析",
                                 systemImage: "doc.text.magnifyingglass"
                             )
-                            .padding(.top, 28)
+                            .padding(.top, 20)
                         } else {
+                            // Unified Server Categories (/common/search)
+                            ForEach(controller.globalSearchServerCategories) { cat in
+                                sectionTitle(serverCategoryTitle(cat.type), count: cat.items.count)
+                                ForEach(cat.items) { hit in
+                                    Button {
+                                        onDismiss()
+                                        onOpenServerHit(hit)
+                                    } label: {
+                                        resultRow(
+                                            icon: serverCategoryIcon(cat.type),
+                                            title: hit.title,
+                                            subtitle: hit.snippet ?? hit.badge ?? cat.key
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+
                             if !controller.globalSearchApps.isEmpty {
                                 sectionTitle("业务应用", count: controller.globalSearchApps.count)
                                 ForEach(controller.globalSearchApps) { app in
@@ -226,6 +275,30 @@ struct GlobalSearchSheetView: View {
                 if Task.isCancelled { return }
                 await controller.runGlobalSearch(next)
             }
+        }
+    }
+
+    private func serverCategoryTitle(_ type: String) -> String {
+        switch type.uppercased() {
+        case "POLICY": return "规章制度"
+        case "ANNOUNCEMENT": return "通知公告"
+        case "NEWS": return "新闻动态"
+        case "CONTACT": return "企业通讯录"
+        case "WORKFLOW": return "待办审批"
+        case "KNOWLEDGE": return "知识库"
+        default: return type
+        }
+    }
+
+    private func serverCategoryIcon(_ type: String) -> String {
+        switch type.uppercased() {
+        case "POLICY": return "book.closed"
+        case "ANNOUNCEMENT": return "megaphone"
+        case "NEWS": return "newspaper"
+        case "CONTACT": return "person.circle"
+        case "WORKFLOW": return "checkmark.seal"
+        case "KNOWLEDGE": return "books.vertical"
+        default: return "magnifyingglass"
         }
     }
 

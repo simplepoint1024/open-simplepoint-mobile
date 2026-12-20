@@ -79,6 +79,7 @@ import org.simplepoint.mobile.android.theme.LocalSimplePointTheme
 import org.simplepoint.mobile.android.theme.SimplePointCard
 import org.simplepoint.mobile.android.theme.SimplePointMetricTile
 import org.simplepoint.mobile.android.theme.SimplePointStatusBadge
+import org.simplepoint.mobile.android.ui.common.SimpleMarkdownText
 import org.simplepoint.mobile.core.design.SemanticStatusTone
 import org.simplepoint.mobile.feature.analytics.AnalyticsDashboardEvaluation
 import org.simplepoint.mobile.feature.analytics.AnalyticsWidgetKind
@@ -553,48 +554,7 @@ fun PortalMarkdownWidgetCard(widget: PortalWidgetInstance) {
                     color = sp.onSurfaceVariantColor
                 )
             } else {
-                content.replace("\r\n", "\n").split("\n").forEach { rawLine ->
-                    val line = rawLine.trim()
-                    if (line.isEmpty()) return@forEach
-                    when {
-                        line.startsWith("# ") || line.startsWith("## ") || line.startsWith("### ") -> {
-                            Text(
-                                text = line.trimStart('#', ' '),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = sp.onSurfaceColor
-                            )
-                        }
-                        line.startsWith("> ") -> {
-                            Surface(
-                                color = accent.copy(alpha = 0.08f),
-                                shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = stripInlineMarkdown(line.removePrefix("> ")),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = sp.onSurfaceVariantColor,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-                        line.startsWith("- ") || line.startsWith("* ") -> {
-                            Text(
-                                text = "• ${stripInlineMarkdown(line.drop(2))}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = sp.onSurfaceColor
-                            )
-                        }
-                        else -> {
-                            Text(
-                                text = stripInlineMarkdown(line),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = sp.onSurfaceColor
-                            )
-                        }
-                    }
-                }
+                SimpleMarkdownText(markdown = content)
             }
         }
     }

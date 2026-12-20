@@ -16,6 +16,10 @@ private struct AppMenuGroupModel: Identifiable {
 struct AppsDirectoryView: View {
     @Environment(\.spTheme) private var theme
     let apps: [PublishedAppItem]
+    var hasContentAccess: Bool = false
+    var hasAiAccess: Bool = false
+    var onOpenContentCenter: (ContentCategoryTab) -> Void = { _ in }
+    var onOpenAiAssistant: () -> Void = {}
     let onOpenPage: (String, String) -> Void
 
     @State private var keyword: String = ""
@@ -99,6 +103,56 @@ struct AppsDirectoryView: View {
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
+                    if (hasContentAccess || hasAiAccess) && keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        HStack(spacing: 10) {
+                            if hasContentAccess {
+                                Button {
+                                    onOpenContentCenter(.announcement)
+                                } label: {
+                                    SimplePointCard {
+                                        HStack(spacing: 8) {
+                                            Image(systemName: "megaphone")
+                                                .foregroundStyle(theme.palette.primary)
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text("企业内容中心")
+                                                    .font(.subheadline.weight(.semibold))
+                                                    .foregroundStyle(theme.palette.onSurface)
+                                                    .lineLimit(1)
+                                                Text("公告 · 制度 · 新闻")
+                                                    .font(.caption2)
+                                                    .foregroundStyle(theme.palette.onSurfaceVariant)
+                                                    .lineLimit(1)
+                                            }
+                                            Spacer(minLength: 0)
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            if hasAiAccess {
+                                Button(action: onOpenAiAssistant) {
+                                    SimplePointCard {
+                                        HStack(spacing: 8) {
+                                            Image(systemName: "sparkles")
+                                                .foregroundStyle(theme.palette.primary)
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text("AI 全局助手")
+                                                    .font(.subheadline.weight(.semibold))
+                                                    .foregroundStyle(theme.palette.onSurface)
+                                                    .lineLimit(1)
+                                                Text("制度问答 · 协作")
+                                                    .font(.caption2)
+                                                    .foregroundStyle(theme.palette.onSurfaceVariant)
+                                                    .lineLimit(1)
+                                            }
+                                            Spacer(minLength: 0)
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
                     if apps.isEmpty {
                         SimplePointEmptyState(
                             title: "当前空间暂无已发布移动业务应用",

@@ -24,6 +24,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.PushPin
@@ -52,6 +54,7 @@ import org.simplepoint.mobile.android.theme.LocalSimplePointTheme
 import org.simplepoint.mobile.android.theme.SimplePointCard
 import org.simplepoint.mobile.android.theme.SimplePointEmptyState
 import org.simplepoint.mobile.core.design.ResolvedThemeMode
+import org.simplepoint.mobile.feature.content.ContentKind
 import org.simplepoint.mobile.feature.workspace.MobileAppEntry
 import org.simplepoint.mobile.feature.workspace.MobileAppMenuGroup
 import org.simplepoint.mobile.feature.workspace.MobileAppSubGroup
@@ -63,6 +66,10 @@ private const val APPS_GRID_COLUMNS = 4
 fun AppsScreen(
     entries: List<MobileAppEntry>,
     pinnedAppPaths: List<String> = emptyList(),
+    hasContentAccess: Boolean = false,
+    hasAiAccess: Boolean = false,
+    onOpenContentCenter: (ContentKind) -> Unit = {},
+    onOpenAiAssistant: () -> Unit = {},
     onTogglePinApp: (String) -> Unit = {},
     onOpenPublishedPage: (applicationId: String, pageId: String) -> Unit,
     onOpenRoute: (String) -> Unit = {}
@@ -193,6 +200,92 @@ fun AppsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            if ((hasContentAccess || hasAiAccess) && keyword.isBlank()) {
+                item(key = "apps-platform-quick-capabilities") {
+                    val isEn = tr.locale.startsWith("en", ignoreCase = true)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (hasContentAccess) {
+                            SimplePointCard(
+                                onClick = { onOpenContentCenter(ContentKind.ANNOUNCEMENT) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Campaign,
+                                        contentDescription = null,
+                                        tint = sp.primaryColor,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = if (isEn) "Content Center" else "企业内容中心",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = sp.onSurfaceColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (isEn) "Notices · Policies · News" else "公告 · 制度 · 新闻",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = sp.onSurfaceVariantColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (hasAiAccess) {
+                            SimplePointCard(
+                                onClick = onOpenAiAssistant,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = sp.primaryColor,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = if (isEn) "AI Assistant" else "AI 全局助手",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = sp.onSurfaceColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (isEn) "Policies · Apps · DNA" else "制度问答 · 业务协作",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = sp.onSurfaceVariantColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if (entries.isEmpty()) {
                 item {
                     SimplePointEmptyState(

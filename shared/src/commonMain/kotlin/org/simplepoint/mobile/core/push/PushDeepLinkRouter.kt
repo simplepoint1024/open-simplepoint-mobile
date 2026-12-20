@@ -45,6 +45,20 @@ sealed interface MobileDestination {
         val notificationId: String? = null,
         val notificationKind: String? = null
     ) : MobileDestination
+
+    data class ContentItem(
+        override val serverId: String,
+        override val tenantId: String?,
+        val kind: String,
+        val itemId: String? = null
+    ) : MobileDestination
+
+    data class AiAssistant(
+        override val serverId: String,
+        override val tenantId: String?,
+        val agentCode: String? = null,
+        val initialPrompt: String? = null
+    ) : MobileDestination
 }
 
 /**
@@ -144,6 +158,32 @@ object PushDeepLinkRouter {
                 MobileDestination.Attendance(
                     serverId = target.serverId,
                     tenantId = target.tenantId
+                )
+            path == "/content" || path.startsWith("/content/") -> {
+                val segments = path.removePrefix("/content").split('/').filter { it.isNotBlank() }
+                val seg0 = segments.getOrNull(0)?.lowercase().orEmpty()
+                val kind = when (seg0) {
+                    "policies", "policy" -> "POLICY"
+                    "news", "article", "articles" -> "NEWS"
+                    else -> "ANNOUNCEMENT"
+                }
+                val itemId = segments.getOrNull(1)?.takeIf { it.isNotBlank() }
+                    ?: parsed.parameters["id"]?.takeIf { it.isNotBlank() }
+                MobileDestination.ContentItem(
+                    serverId = target.serverId,
+                    tenantId = target.tenantId,
+                    kind = kind,
+                    itemId = itemId
+                )
+            }
+            path == "/ai/assistant" || path == "/ai/chat" || path.startsWith("/ai/assistant/") ->
+                MobileDestination.AiAssistant(
+                    serverId = target.serverId,
+                    tenantId = target.tenantId,
+                    agentCode = parsed.parameters["agent"]?.takeIf { it.isNotBlank() }
+                        ?: parsed.parameters["agentCode"]?.takeIf { it.isNotBlank() },
+                    initialPrompt = parsed.parameters["q"]?.takeIf { it.isNotBlank() }
+                        ?: parsed.parameters["prompt"]?.takeIf { it.isNotBlank() }
                 )
             else -> fallback
         }

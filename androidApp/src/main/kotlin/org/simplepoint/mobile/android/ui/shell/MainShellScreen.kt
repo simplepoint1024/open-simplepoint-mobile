@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AssignmentTurnedIn
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -70,6 +71,7 @@ import org.simplepoint.mobile.android.theme.LocalSimplePointTheme
 import org.simplepoint.mobile.android.theme.SimplePointStatusBadge
 import org.simplepoint.mobile.android.theme.TenantMarkBadge
 import org.simplepoint.mobile.android.theme.tenantTypeSemanticTone
+import org.simplepoint.mobile.android.ui.ai.AiAssistantScreen
 import org.simplepoint.mobile.android.ui.analytics.AnalyticsScreen
 import org.simplepoint.mobile.android.ui.apps.AppRuntimeFormScreen
 import org.simplepoint.mobile.android.ui.apps.AppRuntimeListScreen
@@ -78,6 +80,7 @@ import org.simplepoint.mobile.android.ui.apps.DrillThroughRecordScreen
 import org.simplepoint.mobile.android.ui.attendance.AttendanceScreen
 import org.simplepoint.mobile.android.ui.contacts.ContactMemberDetailModal
 import org.simplepoint.mobile.android.ui.contacts.ContactsScreen
+import org.simplepoint.mobile.android.ui.content.ContentCenterScreen
 import org.simplepoint.mobile.android.ui.home.HomeScreen
 import org.simplepoint.mobile.android.ui.home.PersonalCenterScreen
 import org.simplepoint.mobile.android.ui.home.PersonalCenterSection
@@ -98,6 +101,7 @@ import org.simplepoint.mobile.core.qr.MobileQrAction
 import org.simplepoint.mobile.core.qr.MobileQrRouter
 import org.simplepoint.mobile.core.server.MobileAppReleaseMetadata
 import org.simplepoint.mobile.core.server.ServerRegistryState
+import org.simplepoint.mobile.feature.ai.AiAssistantUiState
 import org.simplepoint.mobile.feature.analytics.AnalyticsDateRangePreset
 import org.simplepoint.mobile.feature.analytics.AnalyticsUiState
 import org.simplepoint.mobile.feature.app.AppFormRuntimeUiState
@@ -111,6 +115,9 @@ import org.simplepoint.mobile.feature.contacts.ContactsUiState
 import org.simplepoint.mobile.feature.contacts.ExternalContactInput
 import org.simplepoint.mobile.feature.contacts.ExternalContactScope
 import org.simplepoint.mobile.feature.contacts.FavoriteTargetType
+import org.simplepoint.mobile.feature.content.ContentAttachmentItem
+import org.simplepoint.mobile.feature.content.ContentKind
+import org.simplepoint.mobile.feature.content.ContentUiState
 import org.simplepoint.mobile.feature.invoice.BudgetBasis
 import org.simplepoint.mobile.feature.invoice.CreateManualInvoiceCommand
 import org.simplepoint.mobile.feature.invoice.InvoiceAllocationPreviewItem
@@ -149,6 +156,30 @@ import org.simplepoint.mobile.form.FormReferenceOption
 import org.simplepoint.mobile.form.FormWorkflowDefinitionSummary
 import org.simplepoint.mobile.form.IdentityDirectoryKind
 
+@androidx.compose.runtime.Immutable
+data class MainShellContentAiBundle(
+    val contentState: ContentUiState = ContentUiState(),
+    val aiAssistantState: AiAssistantUiState = AiAssistantUiState(),
+    val onLoadContentList: (ContentKind, String, Boolean) -> Unit = { _, _, _ -> },
+    val onOpenContentDetail: (ContentKind, String) -> Unit = { _, _ -> },
+    val onCloseContentDetail: () -> Unit = {},
+    val onAcknowledgeContent: (ContentKind, String, String?) -> Unit = { _, _, _ -> },
+    val onToggleNewsLike: (String) -> Unit = {},
+    val onPostNewsComment: (String, String) -> Unit = { _, _ -> },
+    val onDownloadContentAttachment: (ContentAttachmentItem) -> Unit = {},
+    val onLoadAiBootstrap: (String?) -> Unit = {},
+    val onSelectAiAgent: (String) -> Unit = {},
+    val onSelectAiModel: (String) -> Unit = {},
+    val onSelectAiThinkingEffort: (String) -> Unit = {},
+    val onStartNewAiChat: () -> Unit = {},
+    val onOpenAiConversation: (String) -> Unit = {},
+    val onDeleteAiConversation: (String) -> Unit = {},
+    val onPickAiAttachment: () -> Unit = {},
+    val onRemoveAiAttachment: (Int) -> Unit = {},
+    val onSendAiMessage: (String) -> Unit = {},
+    val onDecideAiPendingAction: (String, Boolean) -> Unit = { _, _ -> }
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainShellScreen(
@@ -156,6 +187,7 @@ fun MainShellScreen(
     workspaceState: WorkspaceUiState,
     personalState: PersonalHomeUiState,
     portalState: PortalUiState = PortalUiState(),
+    contentAi: MainShellContentAiBundle = MainShellContentAiBundle(),
     workflowState: WorkflowUiState,
     analyticsState: AnalyticsUiState,
     attendanceState: AttendanceUiState,
@@ -374,6 +406,26 @@ fun MainShellScreen(
     onClearInvoicePreview: () -> Unit = {},
     onApplyInvoiceSelection: (String, InvoiceFieldSelectionPayload?, FormComponentDefinition?, String?, Int?) -> Unit = { _, _, _, _, _ -> }
 ) {
+    val contentState = contentAi.contentState
+    val aiAssistantState = contentAi.aiAssistantState
+    val onLoadContentList = contentAi.onLoadContentList
+    val onOpenContentDetail = contentAi.onOpenContentDetail
+    val onCloseContentDetail = contentAi.onCloseContentDetail
+    val onAcknowledgeContent = contentAi.onAcknowledgeContent
+    val onToggleNewsLike = contentAi.onToggleNewsLike
+    val onPostNewsComment = contentAi.onPostNewsComment
+    val onDownloadContentAttachment = contentAi.onDownloadContentAttachment
+    val onLoadAiBootstrap = contentAi.onLoadAiBootstrap
+    val onSelectAiAgent = contentAi.onSelectAiAgent
+    val onSelectAiModel = contentAi.onSelectAiModel
+    val onSelectAiThinkingEffort = contentAi.onSelectAiThinkingEffort
+    val onStartNewAiChat = contentAi.onStartNewAiChat
+    val onOpenAiConversation = contentAi.onOpenAiConversation
+    val onDeleteAiConversation = contentAi.onDeleteAiConversation
+    val onPickAiAttachment = contentAi.onPickAiAttachment
+    val onRemoveAiAttachment = contentAi.onRemoveAiAttachment
+    val onSendAiMessage = contentAi.onSendAiMessage
+    val onDecideAiPendingAction = contentAi.onDecideAiPendingAction
     val sp = LocalSimplePointTheme.current
     val tr = LocalMobileStrings.current
     val context = LocalContext.current
@@ -387,6 +439,9 @@ fun MainShellScreen(
     var showAccountSecurityOverlay by remember { mutableStateOf(false) }
     var showTwoFactorSettingsOverlay by remember { mutableStateOf(false) }
     var showGlobalSearchOverlay by remember { mutableStateOf(false) }
+    var showContentOverlay by remember { mutableStateOf(false) }
+    var showAiAssistantOverlay by remember { mutableStateOf(false) }
+    var pendingAiInitialPrompt by remember { mutableStateOf<String?>(null) }
     var personalCenterOverlay by remember { mutableStateOf<PersonalCenterOverlayRequest?>(null) }
     var scannedPlainText by remember { mutableStateOf<String?>(null) }
     var showTenantSheet by remember { mutableStateOf(false) }
@@ -394,9 +449,33 @@ fun MainShellScreen(
     val hasAttendanceAccess = serverState.activeDiscovery?.capabilities?.attendance == true
     val hasInvoiceAccess = serverState.activeDiscovery?.capabilities?.invoice == true &&
         !workspaceState.workspaceContext?.tenantId.isNullOrBlank()
+    val hasContentAccess = serverState.activeDiscovery?.capabilities?.content == true
+    val hasAiAccess = serverState.activeDiscovery?.capabilities?.aiAssistant == true
     val hasContactsAccess = serverState.activeDiscovery?.capabilities?.contacts == true &&
         workspaceState.workspaceContext?.scopeType != org.simplepoint.mobile.core.auth.WorkspaceScopeType.PLATFORM &&
         workspaceState.workspaceContext?.scopeType != org.simplepoint.mobile.core.auth.WorkspaceScopeType.SYSTEM
+
+    fun openContentOverlay(kind: ContentKind, itemId: String? = null) {
+        personalCenterOverlay = null
+        showGlobalSearchOverlay = false
+        showAiAssistantOverlay = false
+        showContentOverlay = true
+        if (!itemId.isNullOrBlank()) {
+            onOpenContentDetail(kind, itemId)
+        } else {
+            onCloseContentDetail()
+            onLoadContentList(kind, "", false)
+        }
+    }
+
+    fun openAiOverlay(agentCode: String? = null, initialPrompt: String? = null) {
+        personalCenterOverlay = null
+        showGlobalSearchOverlay = false
+        showContentOverlay = false
+        pendingAiInitialPrompt = initialPrompt?.takeIf { it.isNotBlank() }
+        showAiAssistantOverlay = true
+        onLoadAiBootstrap(agentCode)
+    }
 
     fun dispatchMobileQrAction(action: MobileQrAction) {
         when (action) {
@@ -469,6 +548,14 @@ fun MainShellScreen(
                 if (hasAttendanceAccess) {
                     showAttendanceOverlay = true
                     onRefreshAttendance(false)
+                }
+            }
+            is MobileQrAction.OpenContent -> {
+                openContentOverlay(ContentKind.fromWire(action.kind), action.itemId)
+            }
+            is MobileQrAction.OpenAiAssistant -> {
+                if (hasAiAccess) {
+                    openAiOverlay(action.agentCode, action.initialPrompt)
                 }
             }
             is MobileQrAction.OpenExternalUrl -> onOpenUpdateUrl(action.url)
@@ -570,6 +657,16 @@ fun MainShellScreen(
                     pendingDestination.pageId,
                     pendingDestination.recordId
                 )
+                onConsumePendingDestination()
+            }
+            is MobileDestination.ContentItem -> {
+                openContentOverlay(ContentKind.fromWire(pendingDestination.kind), pendingDestination.itemId)
+                onConsumePendingDestination()
+            }
+            is MobileDestination.AiAssistant -> {
+                if (hasAiAccess) {
+                    openAiOverlay(pendingDestination.agentCode, pendingDestination.initialPrompt)
+                }
                 onConsumePendingDestination()
             }
             null -> Unit
@@ -803,13 +900,93 @@ fun MainShellScreen(
         return
     }
 
+    if (showAiAssistantOverlay) {
+        AiAssistantScreen(
+            state = aiAssistantState,
+            initialPrompt = pendingAiInitialPrompt,
+            onConsumeInitialPrompt = { pendingAiInitialPrompt = null },
+            onBack = { showAiAssistantOverlay = false },
+            onSelectAgent = onSelectAiAgent,
+            onSelectModel = onSelectAiModel,
+            onSelectThinkingEffort = onSelectAiThinkingEffort,
+            onNewChat = onStartNewAiChat,
+            onOpenConversation = onOpenAiConversation,
+            onDeleteConversation = onDeleteAiConversation,
+            onPickAttachment = onPickAiAttachment,
+            onRemoveAttachment = onRemoveAiAttachment,
+            onSendMessage = onSendAiMessage,
+            onDecidePendingAction = onDecideAiPendingAction,
+            onOpenRoute = { route ->
+                showAiAssistantOverlay = false
+                handleNotificationLink(route)
+            }
+        )
+        return
+    }
+
+    if (showContentOverlay) {
+        ContentCenterScreen(
+            state = contentState,
+            hasAiAccess = hasAiAccess,
+            onBack = {
+                onCloseContentDetail()
+                showContentOverlay = false
+            },
+            onSelectKind = { kind -> onLoadContentList(kind, "", false) },
+            onSearch = { kw -> onLoadContentList(contentState.activeKind, kw, false) },
+            onRefresh = { onLoadContentList(contentState.activeKind, contentState.searchQuery, false) },
+            onLoadMore = { onLoadContentList(contentState.activeKind, contentState.searchQuery, true) },
+            onOpenDetail = onOpenContentDetail,
+            onCloseDetail = onCloseContentDetail,
+            onAcknowledge = onAcknowledgeContent,
+            onToggleNewsLike = onToggleNewsLike,
+            onPostNewsComment = onPostNewsComment,
+            onDownloadAttachment = onDownloadContentAttachment,
+            onAskAiAboutItem = { item ->
+                val prompt = "请基于《${item.title}》为我解读核心要点与执行要求。"
+                openAiOverlay(null, prompt)
+            },
+            onOpenRoute = { route ->
+                showContentOverlay = false
+                handleNotificationLink(route)
+            }
+        )
+        return
+    }
+
     if (showGlobalSearchOverlay) {
         GlobalSearchOverlay(
             searchState = globalSearchState,
+            hasAiAccess = hasAiAccess,
             onSearch = onRunGlobalSearch,
             onBack = {
                 showGlobalSearchOverlay = false
                 onClearGlobalSearch()
+            },
+            onOpenServerHit = { hit ->
+                showGlobalSearchOverlay = false
+                onClearGlobalSearch()
+                when (hit.type.uppercase()) {
+                    "POLICY" -> openContentOverlay(ContentKind.POLICY, hit.id)
+                    "ANNOUNCEMENT" -> openContentOverlay(ContentKind.ANNOUNCEMENT, hit.id)
+                    "NEWS" -> openContentOverlay(ContentKind.NEWS, hit.id)
+                    "CONTACT" -> onOpenContactMemberDetail(hit.id)
+                    "KNOWLEDGE" -> {
+                        if (hasAiAccess) {
+                            openAiOverlay(null, "请结合知识库资料《${hit.title}》为我总结核心内容。")
+                        } else {
+                            handleNotificationLink(hit.url)
+                        }
+                    }
+                    else -> handleNotificationLink(hit.url)
+                }
+            },
+            onAskAi = { q ->
+                showGlobalSearchOverlay = false
+                onClearGlobalSearch()
+                if (hasAiAccess) {
+                    openAiOverlay(null, q.takeIf { it.isNotBlank() })
+                }
             },
             onOpenApp = { app ->
                 showGlobalSearchOverlay = false
@@ -1102,6 +1279,15 @@ fun MainShellScreen(
                         val topMoreActions = remember(hasAttendanceAccess) {
                             buildTopBarMoreMenuActions(hasAttendanceAccess)
                         }
+                        if (hasAiAccess) {
+                            IconButton(onClick = { openAiOverlay(null, null) }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = if (tr.locale.startsWith("en", true)) "AI Assistant" else "AI 助手",
+                                    tint = sp.primaryColor
+                                )
+                            }
+                        }
                         IconButton(onClick = { showGlobalSearchOverlay = true }) {
                             Icon(
                                 imageVector = Icons.Outlined.Search,
@@ -1243,6 +1429,8 @@ fun MainShellScreen(
                     portalState = portalState,
                     hasAttendanceAccess = hasAttendanceAccess,
                     hasInvoiceAccess = hasInvoiceAccess,
+                    hasContentAccess = hasContentAccess,
+                    hasAiAccess = hasAiAccess,
                     invoiceSummary = invoiceState.summary,
                     pinnedAppPaths = pinnedAppPaths,
                     isNetworkOnline = isNetworkOnline,
@@ -1273,6 +1461,9 @@ fun MainShellScreen(
                         showInvoiceWalletOverlay = true
                         onRefreshInvoiceWallet()
                     },
+                    onOpenContentCenter = { kind -> openContentOverlay(kind, null) },
+                    onOpenContentDetail = { kind, id -> openContentOverlay(kind, id) },
+                    onOpenAiAssistant = { agentCode, prompt -> openAiOverlay(agentCode, prompt) },
                     onOpenPersonalCenter = { section, itemsView, unreadOnly ->
                         personalCenterOverlay = PersonalCenterOverlayRequest(section, itemsView, unreadOnly)
                     },
@@ -1330,6 +1521,10 @@ fun MainShellScreen(
                 MobileTab.APPS -> AppsScreen(
                     entries = workspaceState.publishedAppEntries,
                     pinnedAppPaths = pinnedAppPaths,
+                    hasContentAccess = hasContentAccess,
+                    hasAiAccess = hasAiAccess,
+                    onOpenContentCenter = { kind -> openContentOverlay(kind, null) },
+                    onOpenAiAssistant = { openAiOverlay(null, null) },
                     onTogglePinApp = onTogglePinApp,
                     onOpenPublishedPage = onOpenPublishedPage,
                     onOpenRoute = { path -> handleRouteOrQrPayload(path) }

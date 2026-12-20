@@ -20,11 +20,18 @@ import org.simplepoint.mobile.core.auth.TenantWorkspaceContext
 import org.simplepoint.mobile.core.network.MobileErrorContext
 import org.simplepoint.mobile.core.network.SimplePointHttpClient
 import org.simplepoint.mobile.core.server.MobileDiscoveryDocument
+import org.simplepoint.mobile.feature.ai.AiAgentItem
 import org.simplepoint.mobile.feature.analytics.AnalyticsDashboardEvaluation
 import org.simplepoint.mobile.feature.analytics.AnalyticsDateRangePreset
 import org.simplepoint.mobile.feature.analytics.EvaluateAnalyticsDashboardRequest
 import org.simplepoint.mobile.feature.contacts.ContactMemberView
 import org.simplepoint.mobile.feature.contacts.ContactsPagedResult
+import org.simplepoint.mobile.feature.content.ContentAnnouncementItem
+import org.simplepoint.mobile.feature.content.ContentKind
+import org.simplepoint.mobile.feature.content.ContentNewsItem
+import org.simplepoint.mobile.feature.content.ContentPolicyItem
+import org.simplepoint.mobile.feature.content.PortalBannerFeedItem
+import org.simplepoint.mobile.feature.content.UnifiedContentItem
 import org.simplepoint.mobile.feature.workflow.WorkflowInboxItem
 import org.simplepoint.mobile.feature.workflow.WorkflowMatterRow
 import org.simplepoint.mobile.feature.workflow.WorkflowPageResult
@@ -266,7 +273,10 @@ data class PortalWidgetInstance(
         }
     }
 
-    fun presetPrompts(): List<String> = configStringList("presetPrompts")
+    fun presetPrompts(): List<String> {
+        val quick = configStringList("quickPrompts")
+        return if (quick.isNotEmpty()) quick else configStringList("presetPrompts")
+    }
 }
 
 private fun resolveInlineLocalized(elem: JsonElement?, locale: String, fallback: String): String {
@@ -468,6 +478,87 @@ data class PortalTeamDirectorySnapshot(
     val errorMessage: String? = null
 )
 
+data class PortalContentFeedSnapshot(
+    val kind: ContentKind,
+    val items: List<UnifiedContentItem> = emptyList(),
+    val errorMessage: String? = null
+)
+
+@Serializable
+data class PortalInfraBrokerOverview(
+    val providerCode: String = "",
+    val providerType: String = "",
+    val status: String = "UNKNOWN",
+    val clusterName: String = "",
+    val version: String = "",
+    val nodeCount: Int = 0,
+    val queueCount: Int = 0,
+    val exchangeCount: Int = 0,
+    val connectionCount: Int = 0,
+    val channelCount: Int = 0,
+    val consumerCount: Int = 0,
+    val messagesReady: Long = 0L,
+    val messagesUnacknowledged: Long = 0L,
+    val publishRatePerSec: Double = 0.0,
+    val deliverRatePerSec: Double = 0.0,
+    val message: String? = null
+)
+
+@Serializable
+data class PortalInfraEventLedger(
+    val tablesAvailable: Boolean = false,
+    val outboxPending: Long = 0L,
+    val outboxProcessing: Long = 0L,
+    val outboxDead: Long = 0L,
+    val inboxPending: Long = 0L,
+    val inboxProcessing: Long = 0L,
+    val inboxDead: Long = 0L,
+    val quarantineCount: Long = 0L
+)
+
+@Serializable
+data class PortalInfraServiceItem(
+    val serviceId: String = "",
+    val healthStatus: String = "UNKNOWN",
+    val healthyInstances: Int = 0,
+    val totalInstances: Int = 0,
+    val rpcCapabilityCount: Int = 0,
+    val providerType: String = ""
+)
+
+@Serializable
+data class PortalInfraConfigRevisionItem(
+    val id: String = "",
+    val providerCode: String = "",
+    val namespace: String = "",
+    val groupName: String = "",
+    val dataId: String = "",
+    val versionNo: Long = 0L,
+    val action: String = "",
+    val changeSummary: String? = null,
+    val operatorName: String? = null,
+    val createdAt: String? = null
+)
+
+@Serializable
+data class PortalInfraSnapshot(
+    val totalServices: Int = 0,
+    val healthyServices: Int = 0,
+    val totalInstances: Int = 0,
+    val healthyInstances: Int = 0,
+    val rpcRouteCount: Int = 0,
+    val httpRouteCount: Int = 0,
+    val gatewayRouteCount: Int = 0,
+    val rpcTotalCalls: Long = 0L,
+    val rpcFailedCalls: Long = 0L,
+    val brokerOverview: PortalInfraBrokerOverview? = null,
+    val eventLedger: PortalInfraEventLedger? = null,
+    val recentConfigChangeCount: Long = 0L,
+    val recentConfigChanges: List<PortalInfraConfigRevisionItem> = emptyList(),
+    val services: List<PortalInfraServiceItem> = emptyList(),
+    val collectedAt: String? = null
+)
+
 data class PortalUiState(
     val loading: Boolean = false,
     val switching: Boolean = false,
@@ -479,6 +570,11 @@ data class PortalUiState(
     val embeddedMetrics: Map<String, PortalMetricSnapshot> = emptyMap(),
     val embeddedApprovals: Map<String, PortalApprovalSnapshot> = emptyMap(),
     val embeddedTeamDirectories: Map<String, PortalTeamDirectorySnapshot> = emptyMap(),
+    val embeddedContentFeeds: Map<String, PortalContentFeedSnapshot> = emptyMap(),
+    val embeddedBanners: Map<String, List<PortalBannerFeedItem>> = emptyMap(),
+    val embeddedAiAgents: List<AiAgentItem> = emptyList(),
+    val infraSnapshot: PortalInfraSnapshot? = null,
+    val infraError: String? = null,
     val errorMessage: String? = null
 ) {
     /** Returns effective widgets visible on mobile ordered by `mobile.order`. */
@@ -602,6 +698,11 @@ class PortalStore(
                 embeddedMetrics = emptyMap(),
                 embeddedApprovals = emptyMap(),
                 embeddedTeamDirectories = emptyMap(),
+                embeddedContentFeeds = emptyMap(),
+                embeddedBanners = emptyMap(),
+                embeddedAiAgents = emptyList(),
+                infraSnapshot = null,
+                infraError = null,
                 errorMessage = null
             )
             hydrateEmbeddedWidgets(discovery, workspace, bundle, reqSeq)
@@ -641,6 +742,11 @@ class PortalStore(
                 embeddedMetrics = emptyMap(),
                 embeddedApprovals = emptyMap(),
                 embeddedTeamDirectories = emptyMap(),
+                embeddedContentFeeds = emptyMap(),
+                embeddedBanners = emptyMap(),
+                embeddedAiAgents = emptyList(),
+                infraSnapshot = null,
+                infraError = null,
                 errorMessage = null
             )
             hydrateEmbeddedWidgets(discovery, workspace, updated, reqSeq)
@@ -730,6 +836,17 @@ class PortalStore(
         val metricsMap = LinkedHashMap<String, PortalMetricSnapshot>()
         val approvalsMap = LinkedHashMap<String, PortalApprovalSnapshot>()
         val teamDirsMap = LinkedHashMap<String, PortalTeamDirectorySnapshot>()
+        val contentFeedsMap = LinkedHashMap<String, PortalContentFeedSnapshot>()
+        val bannersMap = LinkedHashMap<String, List<PortalBannerFeedItem>>()
+        var aiAgents: List<AiAgentItem> = emptyList()
+        var aiAgentsLoaded = false
+        var infraSnap: PortalInfraSnapshot? = null
+        var infraErr: String? = null
+        var infraLoaded = false
+
+        val contentRoot = discovery.endpoints.content.trimEnd('/').ifBlank { "/common/content" }
+        val aiRoot = discovery.endpoints.aiAssistant.trimEnd('/').ifBlank { "/ai/assistant" }
+        val infraRoot = discovery.endpoints.infra.trimEnd('/').ifBlank { "/auditing/infra" }
 
         val evaluatedCache = HashMap<String, Result<AnalyticsDashboardEvaluation>>()
         for (widget in expanded) {
@@ -938,6 +1055,143 @@ class PortalStore(
                     }
                     teamDirsMap[widget.instanceId] = snapshot
                 }
+                "content.announcements" -> {
+                    val limit = widget.configInt("limit", 6).coerceIn(1, 15)
+                    val category = widget.configString("category")?.takeIf { !it.equals("ALL", ignoreCase = true) }
+                    val unackedOnly = widget.configBoolean("unackedOnly", false)
+                    val query = buildMap {
+                        put("limit", limit.toString())
+                        category?.let { put("category", it) }
+                        if (unackedOnly) put("unackedOnly", "true")
+                    }
+                    val snap = runCatching {
+                        val rows = api.get(
+                            discovery = discovery,
+                            path = "$contentRoot/portal-feed/announcements",
+                            deserializer = ListSerializer(ContentAnnouncementItem.serializer()),
+                            workspace = workspace,
+                            queryParams = query
+                        )
+                        PortalContentFeedSnapshot(
+                            kind = ContentKind.ANNOUNCEMENT,
+                            items = rows.map { UnifiedContentItem.fromAnnouncement(it) }
+                        )
+                    }.getOrElse { err ->
+                        PortalContentFeedSnapshot(
+                            kind = ContentKind.ANNOUNCEMENT,
+                            items = emptyList(),
+                            errorMessage = api.formatError(err, MobileErrorContext.LOAD)
+                        )
+                    }
+                    contentFeedsMap[widget.instanceId] = snap
+                }
+                "content.policies" -> {
+                    val limit = widget.configInt("limit", 6).coerceIn(1, 15)
+                    val category = widget.configString("category")?.takeIf { !it.equals("ALL", ignoreCase = true) }
+                    val unackedOnly = widget.configBoolean("unackedOnly", false)
+                    val query = buildMap {
+                        put("limit", limit.toString())
+                        category?.let { put("category", it) }
+                        if (unackedOnly) put("unackedOnly", "true")
+                    }
+                    val snap = runCatching {
+                        val rows = api.get(
+                            discovery = discovery,
+                            path = "$contentRoot/portal-feed/policies",
+                            deserializer = ListSerializer(ContentPolicyItem.serializer()),
+                            workspace = workspace,
+                            queryParams = query
+                        )
+                        PortalContentFeedSnapshot(
+                            kind = ContentKind.POLICY,
+                            items = rows.map { UnifiedContentItem.fromPolicy(it) }
+                        )
+                    }.getOrElse { err ->
+                        PortalContentFeedSnapshot(
+                            kind = ContentKind.POLICY,
+                            items = emptyList(),
+                            errorMessage = api.formatError(err, MobileErrorContext.LOAD)
+                        )
+                    }
+                    contentFeedsMap[widget.instanceId] = snap
+                }
+                "content.news-feed" -> {
+                    val limit = widget.configInt("limit", 5).coerceIn(1, 12)
+                    val channel = widget.configString("channel")?.takeIf { !it.equals("ALL", ignoreCase = true) }
+                    val headlineOnly = widget.configBoolean("headlineOnly", false)
+                    val query = buildMap {
+                        put("limit", limit.toString())
+                        channel?.let { put("channel", it) }
+                        if (headlineOnly) put("headlineOnly", "true")
+                    }
+                    val snap = runCatching {
+                        val rows = api.get(
+                            discovery = discovery,
+                            path = "$contentRoot/portal-feed/news",
+                            deserializer = ListSerializer(ContentNewsItem.serializer()),
+                            workspace = workspace,
+                            queryParams = query
+                        )
+                        PortalContentFeedSnapshot(
+                            kind = ContentKind.NEWS,
+                            items = rows.map { UnifiedContentItem.fromNews(it) }
+                        )
+                    }.getOrElse { err ->
+                        PortalContentFeedSnapshot(
+                            kind = ContentKind.NEWS,
+                            items = emptyList(),
+                            errorMessage = api.formatError(err, MobileErrorContext.LOAD)
+                        )
+                    }
+                    contentFeedsMap[widget.instanceId] = snap
+                }
+                "content.banner-carousel" -> {
+                    val sourceMode = widget.configString("sourceMode")?.uppercase() ?: "CONTENT_NEWS"
+                    if (sourceMode != "STATIC") {
+                        val limit = widget.configInt("maxDynamicItems", 5).coerceIn(1, 10)
+                        val dynamicBanners = runCatching {
+                            api.get(
+                                discovery = discovery,
+                                path = "$contentRoot/portal-feed/banners",
+                                deserializer = ListSerializer(PortalBannerFeedItem.serializer()),
+                                workspace = workspace,
+                                queryParams = mapOf("limit" to limit.toString())
+                            )
+                        }.getOrDefault(emptyList())
+                        bannersMap[widget.instanceId] = dynamicBanners
+                    }
+                }
+                "ai.agent-chat", "ai.assistant-entry" -> {
+                    if (!aiAgentsLoaded) {
+                        aiAgentsLoaded = true
+                        aiAgents = runCatching {
+                            api.get(
+                                discovery = discovery,
+                                path = "$aiRoot/agents",
+                                deserializer = ListSerializer(AiAgentItem.serializer()),
+                                workspace = workspace
+                            ).filter { it.enabled }
+                        }.getOrDefault(emptyList())
+                    }
+                }
+                "infra.service-health",
+                "infra.mq-overview",
+                "infra.service-routes",
+                "infra.config-changes",
+                "ops.admin-health" -> {
+                    if (!infraLoaded) {
+                        infraLoaded = true
+                        runCatching {
+                            api.get(
+                                discovery = discovery,
+                                path = "$infraRoot/snapshot",
+                                deserializer = PortalInfraSnapshot.serializer(),
+                                workspace = workspace
+                            )
+                        }.onSuccess { infraSnap = it }
+                            .onFailure { err -> infraErr = api.formatError(err, MobileErrorContext.LOAD) }
+                    }
+                }
             }
         }
 
@@ -948,7 +1202,12 @@ class PortalStore(
             embeddedFormLists = formListsMap,
             embeddedMetrics = metricsMap,
             embeddedApprovals = approvalsMap,
-            embeddedTeamDirectories = teamDirsMap
+            embeddedTeamDirectories = teamDirsMap,
+            embeddedContentFeeds = contentFeedsMap,
+            embeddedBanners = bannersMap,
+            embeddedAiAgents = aiAgents,
+            infraSnapshot = infraSnap,
+            infraError = infraErr
         )
     }
 

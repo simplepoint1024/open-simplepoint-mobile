@@ -1,0 +1,99 @@
+{
+  "schemaVersion": "1",
+  "contentAnnouncementSample": {
+    "id": "ann-001",
+    "scopeType": "TENANT",
+    "code": "ANN-2026-001",
+    "title": "关于 2026 年度差旅与报销制度更新的通知",
+    "summary": "即日起新版差旅报销标准生效，请全员查阅并签收。",
+    "contentMarkdown": "# 差旅报销更新\n\n- 交通补贴按城市分级执行\n- 需在 7 个工作日内提交单据",
+    "category": "FINANCE",
+    "priority": "URGENT",
+    "status": "PUBLISHED",
+    "pinned": true,
+    "requireAck": true,
+    "ackProgressLabel": "12/20",
+    "publishedByName": "财务部",
+    "publishAt": "2026-12-20T09:00:00Z",
+    "viewCount": 42,
+    "currentUserRead": true,
+    "currentUserAcknowledged": false
+  },
+  "aiAssistantTurnSample": {
+    "conversation": {
+      "id": "conv-001",
+      "agentCode": "global-copilot",
+      "agentName": "企业全局助手",
+      "title": "查询差旅报销标准",
+      "modelId": "model-mimo-v26",
+      "thinkingEffort": "MEDIUM",
+      "messageCount": 2
+    },
+    "assistantMessage": {
+      "id": "msg-002",
+      "conversationId": "conv-001",
+      "role": "ASSISTANT",
+      "content": "根据《员工差旅报销管理制度 v2.0》，一线城市住宿标准为 **600 元/晚**。",
+      "reasoningContent": "已检索到企业规章制度 POL-FIN-002。",
+      "thinkingEffort": "MEDIUM",
+      "toolTraces": [
+        {
+          "toolCode": "content.search-policies",
+          "toolName": "检索企业规章制度",
+          "status": "SUCCEEDED",
+          "durationMs": 48,
+          "resultPreview": "命中 1 条制度"
+        }
+      ],
+      "citations": [
+        {
+          "sourceType": "POLICY",
+          "title": "员工差旅报销管理制度 v2.0",
+          "linkUrl": "/content/policies/pol-001",
+          "snippet": "一线城市住宿上限 600 元/晚"
+        }
+      ]
+    }
+  },
+  "globalSearchSample": {
+    "query": "报销",
+    "limit": 6,
+    "totalHits": 2,
+    "searchedTypes": ["POLICY", "ANNOUNCEMENT", "NEWS", "CONTACT", "WORKFLOW", "KNOWLEDGE"],
+    "degradedTypes": [],
+    "categories": [
+      {
+        "key": "policy",
+        "type": "POLICY",
+        "count": 1,
+        "items": [
+          {
+            "id": "pol-001",
+            "type": "POLICY",
+            "category": "FINANCE",
+            "title": "员工差旅报销管理制度",
+            "snippet": "规范差旅交通及住宿报销流程",
+            "url": "/content/policies/pol-001",
+            "badge": "v2.0"
+          }
+        ]
+      },
+      {
+        "key": "announcement",
+        "type": "ANNOUNCEMENT",
+        "count": 1,
+        "items": [
+          {
+            "id": "ann-001",
+            "type": "ANNOUNCEMENT",
+            "category": "FINANCE",
+            "title": "关于 2026 年度差旅与报销制度更新的通知",
+            "snippet": "即日起新版差旅报销标准生效",
+            "url": "/content/announcements/ann-001",
+            "badge": "URGENT"
+          }
+        ]
+      }
+    ]
+  }
+}

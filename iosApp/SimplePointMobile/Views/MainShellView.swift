@@ -10,6 +10,9 @@ struct MainShellView: View {
     @State private var showAnalyticsSheet: Bool = false
     @State private var showAttendanceSheet: Bool = false
     @State private var showInvoiceWalletSheet: Bool = false
+    @State private var showContentCenterSheet: Bool = false
+    @State private var showAiAssistantSheet: Bool = false
+    @State private var pendingAiPrompt: String? = nil
     @State private var showGlobalSearchSheet: Bool = false
     @State private var showQrScannerSheet: Bool = false
     @State private var scannedPlainText: String? = nil
@@ -54,6 +57,16 @@ struct MainShellView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 4) {
+                        if controller.hasAiAccess {
+                            Button {
+                                openAiAssistant(agentCode: nil, initialPrompt: nil)
+                            } label: {
+                                Image(systemName: "sparkles")
+                                    .foregroundStyle(theme.palette.primary)
+                            }
+                            .accessibilityLabel("AI 助手")
+                        }
+
                         Button {
                             showGlobalSearchSheet = true
                         } label: {
@@ -137,15 +150,75 @@ struct MainShellView: View {
                 showInvoiceWalletSheet = false
             }
         }
+        .fullScreenCover(isPresented: $showContentCenterSheet) {
+            ContentCenterView(
+                controller: controller,
+                onDismiss: {
+                    controller.closeContentDetail()
+                    showContentCenterSheet = false
+                },
+                onAskAi: { prompt in
+                    showContentCenterSheet = false
+                    openAiAssistant(agentCode: nil, initialPrompt: prompt)
+                },
+                onOpenRoute: { route in
+                    showContentCenterSheet = false
+                    Task { await routeQrOrPath(route) }
+                }
+            )
+        }
+        .fullScreenCover(isPresented: $showAiAssistantSheet) {
+            AiAssistantView(
+                controller: controller,
+                initialPrompt: pendingAiPrompt,
+                onConsumeInitialPrompt: { pendingAiPrompt = nil },
+                onDismiss: { showAiAssistantSheet = false },
+                onOpenRoute: { route in
+                    showAiAssistantSheet = false
+                    Task { await routeQrOrPath(route) }
+                }
+            )
+        }
         .fullScreenCover(isPresented: $showGlobalSearchSheet) {
             GlobalSearchSheetView(
                 controller: controller,
                 onDismiss: { showGlobalSearchSheet = false },
+                onOpenServerHit: { hit in
+                    switch hit.type.uppercased() {
+                    case "POLICY":
+                        openContentCenter(kind: .policy, itemId: hit.id)
+                    case "ANNOUNCEMENT":
+                        openContentCenter(kind: .announcement, itemId: hit.id)
+                    case "NEWS":
+                        openContentCenter(kind: .news, itemId: hit.id)
+                    case "CONTACT":
+                        if controller.visibleTabs.contains(.contacts) {
+                            controller.activeTab = .contacts
+                            Task {
+                                await controller.selectContactsSection("ORGANIZATION")
+                                await controller.searchContactsMembers(hit.title)
+                            }
+                        }
+                    case "KNOWLEDGE":
+                        if controller.hasAiAccess {
+                            openAiAssistant(agentCode: nil, initialPrompt: "请结合知识库资料《\(hit.title)》为我总结核心内容。")
+                        } else {
+                            Task { await routeQrOrPath(hit.url) }
+                        }
+                    default:
+                        Task { await routeQrOrPath(hit.url) }
+                    }
+                },
+                onAskAi: { q in
+                    if controller.hasAiAccess {
+                        openAiAssistant(agentCode: nil, initialPrompt: q.isEmpty ? nil : q)
+                    }
+                },
                 onOpenApp: { app in
                     if let appId = app.applicationId, let pageId = app.pageId {
                         Task { await controller.openPublishedPage(applicationId: appId, pageId: pageId) }
-                    } else if let path = app.path {
-                        Task { await routeQrOrPath(path) }
+                    } else if !app.path.isEmpty {
+                        Task { await routeQrOrPath(app.path) }
                     }
                 },
                 onOpenWorkflowTask: { task in
@@ -324,9 +397,15 @@ struct MainShellView: View {
         case .home:
             HomeView(
                 controller: controller,
-                onOpenAnalytics: {
+                onOpenAnalytics: { dashId in
                     showAnalyticsSheet = true
-                    Task { await controller.refreshAnalytics() }
+                    Task {
+                        if let dashId, !dashId.isEmpty {
+                            await controller.selectAnalyticsDashboard(dashId)
+                        } else {
+                            await controller.refreshAnalytics()
+                        }
+                    }
                 },
                 onOpenAttendance: {
                     showAttendanceSheet = true
@@ -336,6 +415,44 @@ struct MainShellView: View {
                     showInvoiceWalletSheet = true
                     Task { await controller.refreshInvoiceWallet() }
                 },
+                onOpenContentCenter: { kind in
+                    openContentCenter(kind: kind, itemId: nil)
+                },
+                onOpenContentDetail: { kind, itemId in
+                    openContentCenter(kind: kind, itemId: itemId)
+                },
+                onOpenAiAssistant: { agentCode, prompt in
+                    openAiAssistant(agentCode: agentCode, initialPrompt: prompt)
+                },
+                onOpenGlobalSearch: {
+                    showGlobalSearchSheet = true
+                },
+                onOpenPublishedPage: { appId, pageId in
+                    Task { await controller.openPublishedPage(applicationId: appId, pageId: pageId) }
+                },
+                onOpenWorkflowPending: {
+                    if controller.visibleTabs.contains(.workflow) {
+                        controller.activeTab = .workflow
+                        Task { await controller.loadWorkflowTab(.pending, keyword: nil) }
+                    }
+                },
+                onOpenWorkflowTaskId: { taskId in
+                    if controller.visibleTabs.contains(.workflow) {
+                        controller.activeTab = .workflow
+                    }
+                    Task { await controller.openWorkflowTaskById(taskId) }
+                },
+                onOpenWorkflowInstanceId: { instId in
+                    if controller.visibleTabs.contains(.workflow) {
+                        controller.activeTab = .workflow
+                    }
+                    Task { await controller.openWorkflowInstanceById(instId) }
+                },
+                onOpenContacts: {
+                    if controller.visibleTabs.contains(.contacts) {
+                        controller.activeTab = .contacts
+                    }
+                },
                 onOpenRoute: { path in
                     guard let path, !path.isEmpty else { return }
                     Task { await routeQrOrPath(path) }
@@ -344,7 +461,17 @@ struct MainShellView: View {
         case .workflow:
             WorkflowListView(controller: controller)
         case .apps:
-            AppsDirectoryView(apps: controller.publishedApps) { appId, pageId in
+            AppsDirectoryView(
+                apps: controller.publishedApps,
+                hasContentAccess: controller.hasContentAccess,
+                hasAiAccess: controller.hasAiAccess,
+                onOpenContentCenter: { kind in
+                    openContentCenter(kind: kind, itemId: nil)
+                },
+                onOpenAiAssistant: {
+                    openAiAssistant(agentCode: nil, initialPrompt: nil)
+                }
+            ) { appId, pageId in
                 Task { await controller.openPublishedPage(applicationId: appId, pageId: pageId) }
             }
         case .contacts:
@@ -352,6 +479,28 @@ struct MainShellView: View {
         case .profile:
             ProfileSettingsView(controller: controller)
         }
+    }
+
+    private func openContentCenter(kind: ContentCategoryTab, itemId: String?) {
+        showGlobalSearchSheet = false
+        showAiAssistantSheet = false
+        showContentCenterSheet = true
+        Task {
+            if let itemId, !itemId.isEmpty {
+                await controller.openContentDetail(kind: kind, id: itemId)
+            } else {
+                controller.closeContentDetail()
+                await controller.loadContentList(kind: kind, keyword: "", append: false)
+            }
+        }
+    }
+
+    private func openAiAssistant(agentCode: String?, initialPrompt: String?) {
+        showGlobalSearchSheet = false
+        showContentCenterSheet = false
+        pendingAiPrompt = initialPrompt?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? initialPrompt : nil
+        showAiAssistantSheet = true
+        Task { await controller.loadAiBootstrap(preferredAgentCode: agentCode) }
     }
 
     @MainActor
@@ -375,6 +524,21 @@ struct MainShellView: View {
             onOpenInvoiceWallet: {
                 showInvoiceWalletSheet = true
                 Task { await controller.refreshInvoiceWallet() }
+            },
+            onOpenContent: { rawKind, itemId in
+                let tab: ContentCategoryTab = {
+                    switch rawKind.uppercased() {
+                    case "POLICY", "POLICIES": return .policy
+                    case "NEWS": return .news
+                    default: return .announcement
+                    }
+                }()
+                openContentCenter(kind: tab, itemId: itemId)
+            },
+            onOpenAiAssistant: { agentCode, initialPrompt in
+                if controller.hasAiAccess {
+                    openAiAssistant(agentCode: agentCode, initialPrompt: initialPrompt)
+                }
             },
             onPlainValue: { plain in
                 scannedPlainText = plain

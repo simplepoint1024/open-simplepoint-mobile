@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -79,6 +80,7 @@ import org.simplepoint.mobile.core.design.SemanticStatusTone
 import org.simplepoint.mobile.core.design.SimplePointDesignSystem
 import org.simplepoint.mobile.core.server.MobileAppReleaseMetadata
 import org.simplepoint.mobile.core.temporal.TemporalFormatter
+import org.simplepoint.mobile.feature.content.ContentKind
 import org.simplepoint.mobile.feature.invoice.InvoiceMoneyFormatter
 import org.simplepoint.mobile.feature.invoice.InvoiceSummaryView
 import org.simplepoint.mobile.feature.personal.NotificationInboxItem
@@ -100,6 +102,8 @@ fun HomeScreen(
     portalState: PortalUiState = PortalUiState(),
     hasAttendanceAccess: Boolean = false,
     hasInvoiceAccess: Boolean = false,
+    hasContentAccess: Boolean = false,
+    hasAiAccess: Boolean = false,
     invoiceSummary: InvoiceSummaryView? = null,
     pinnedAppPaths: List<String> = emptyList(),
     isNetworkOnline: Boolean = true,
@@ -114,6 +118,9 @@ fun HomeScreen(
     onOpenAnalyticsDashboard: (String?) -> Unit = { onOpenAnalytics() },
     onOpenAttendance: () -> Unit = {},
     onOpenInvoiceWallet: () -> Unit = {},
+    onOpenContentCenter: (ContentKind) -> Unit = {},
+    onOpenContentDetail: (ContentKind, String) -> Unit = { _, _ -> },
+    onOpenAiAssistant: (agentCode: String?, initialPrompt: String?) -> Unit = { _, _ -> },
     onOpenPersonalCenter: (PersonalCenterSection, String, Boolean) -> Unit = { _, _, _ -> },
     onOpenWorkflowPending: () -> Unit = {},
     onOpenWorkflowStarted: () -> Unit = {},
@@ -145,13 +152,25 @@ fun HomeScreen(
     val activePortalBundle = portalState.bundle
     val orderedPortalWidgets = remember(portalState.bundle) { portalState.orderedMobileWidgets() }
     val portalHasCustomContent = remember(orderedPortalWidgets) {
-        orderedPortalWidgets.any { it.widgetType in PORTAL_DYNAMIC_WIDGET_TYPES }
+        orderedPortalWidgets.any { it.widgetType in PORTAL_DYNAMIC_WIDGET_TYPES || it.widgetType == "attendance.quick-punch" }
+    }
+    val portalRenderedAttendance = remember(orderedPortalWidgets) {
+        orderedPortalWidgets.any { it.widgetType == "attendance.quick-punch" }
+    }
+    val portalRenderedQuickApps = remember(orderedPortalWidgets) {
+        orderedPortalWidgets.any { it.widgetType == "platform.quick-apps" }
+    }
+    val portalRenderedContent = remember(orderedPortalWidgets) {
+        orderedPortalWidgets.any {
+            it.widgetType == "content.announcements" ||
+                it.widgetType == "content.policies" ||
+                it.widgetType == "content.news-feed"
+        }
     }
     val showOverviewSection = activePortalBundle == null ||
         orderedPortalWidgets.any { it.widgetType == "personal.overview" } ||
         activePortalBundle.baseDocument.widgets.none { it.widgetType == "personal.overview" }
-    val showAttendanceSection = hasAttendanceAccess && (activePortalBundle == null ||
-        orderedPortalWidgets.any { it.widgetType == "attendance.quick-punch" } ||
+    val showAttendanceSection = hasAttendanceAccess && !portalRenderedAttendance && (activePortalBundle == null ||
         activePortalBundle.baseDocument.widgets.none { it.widgetType == "attendance.quick-punch" })
     val showNotificationsSection = activePortalBundle == null ||
         orderedPortalWidgets.any { it.widgetType == "personal.notifications" } ||
@@ -343,28 +362,129 @@ fun HomeScreen(
                 item { SimplePointErrorBanner(message = err) }
             }
 
-            // Dynamic Enterprise Portal Declarative Blocks (Portal V1 + V2 standardized widgets)
+            // Dynamic Enterprise Portal Declarative Blocks (Portal V1 + V2 + 4-Space standardized widgets in portal order)
             if (portalHasCustomContent) {
+                val quickAppsList = if (pinnedApps.isNotEmpty()) {
+                    (pinnedApps + workspaceState.publishedAppEntries).distinctBy { it.path }
+                } else {
+                    workspaceState.publishedAppEntries
+                }
                 items(
-                    items = orderedPortalWidgets.filter { it.widgetType in PORTAL_DYNAMIC_WIDGET_TYPES },
+                    items = orderedPortalWidgets.filter {
+                        it.widgetType in PORTAL_DYNAMIC_WIDGET_TYPES ||
+                            (it.widgetType == "attendance.quick-punch" && hasAttendanceAccess)
+                    },
                     key = { "portal-widget-${it.instanceId}" }
                 ) { widget ->
-                    PortalDynamicWidgetCard(
-                        widget = widget,
-                        portalState = portalState,
-                        personalState = personalState,
-                        onOpenPublishedPage = onOpenPublishedPage,
-                        onOpenAnalyticsDashboard = onOpenAnalyticsDashboard,
-                        onOpenWorkflowPending = onOpenWorkflowPending,
-                        onOpenWorkflowStarted = onOpenWorkflowStarted,
-                        onOpenWorkflowTaskId = onOpenWorkflowTaskId,
-                        onOpenWorkflowInstanceId = onOpenWorkflowInstanceId,
-                        onOpenPersonalTodos = { onOpenPersonalCenter(PersonalCenterSection.TODOS, "ACTIVE", false) },
-                        onOpenContacts = onOpenContacts,
-                        onOpenContactMemberDetail = onOpenContactMemberDetail,
-                        onOpenRoute = { path -> onOpenNotificationRoute(path) },
-                        onOpenExternalUrl = { url -> onOpenUpdateUrl(url) }
-                    )
+                    if (widget.widgetType == "attendance.quick-punch") {
+                        SimplePointCard(onClick = onOpenAttendance) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.MyLocation,
+                                        contentDescription = null,
+                                        tint = sp.primaryColor,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = widget.localizedTitle(tr.locale).ifBlank { tr.attendanceEntryTitle },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = sp.onSurfaceColor
+                                        )
+                                        Text(
+                                            text = widget.localizedSubtitle(tr.locale) ?: tr.attendanceEntrySubtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = sp.onSurfaceVariantColor
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = sp.onSurfaceVariantColor
+                                )
+                            }
+                        }
+                    } else {
+                        PortalDynamicWidgetCard(
+                            widget = widget,
+                            portalState = portalState,
+                            personalState = personalState,
+                            workspaceState = workspaceState,
+                            quickApps = quickAppsList,
+                            hasAiAccess = hasAiAccess,
+                            onOpenPublishedPage = onOpenPublishedPage,
+                            onOpenAnalyticsDashboard = onOpenAnalyticsDashboard,
+                            onOpenWorkflowPending = onOpenWorkflowPending,
+                            onOpenWorkflowStarted = onOpenWorkflowStarted,
+                            onOpenWorkflowTaskId = onOpenWorkflowTaskId,
+                            onOpenWorkflowInstanceId = onOpenWorkflowInstanceId,
+                            onOpenPersonalTodos = { onOpenPersonalCenter(PersonalCenterSection.TODOS, "ACTIVE", false) },
+                            onOpenContacts = onOpenContacts,
+                            onOpenContactMemberDetail = onOpenContactMemberDetail,
+                            onOpenContentCenter = onOpenContentCenter,
+                            onOpenContentDetail = onOpenContentDetail,
+                            onOpenAiAssistant = onOpenAiAssistant,
+                            onOpenGlobalSearch = onOpenGlobalSearch,
+                            onOpenRoute = { path -> onOpenNotificationRoute(path) },
+                            onOpenExternalUrl = { url -> onOpenUpdateUrl(url) }
+                        )
+                    }
+                }
+            }
+
+            // Enterprise Content Center shortcut when not already rendered by active portal
+            if (hasContentAccess && !portalRenderedContent) {
+                item(key = "home-content-center-entry") {
+                    val isEn = tr.locale.startsWith("en", ignoreCase = true)
+                    SimplePointCard(onClick = { onOpenContentCenter(ContentKind.ANNOUNCEMENT) }) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Campaign,
+                                    contentDescription = null,
+                                    tint = sp.primaryColor,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = if (isEn) "Enterprise Content Center" else "企业内容中心",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = sp.onSurfaceColor
+                                    )
+                                    Text(
+                                        text = if (isEn) "Announcements, policies & company news" else "通知公告 · 规章制度 · 新闻动态",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = sp.onSurfaceVariantColor
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = sp.onSurfaceVariantColor
+                            )
+                        }
+                    }
                 }
             }
 
@@ -450,7 +570,7 @@ fun HomeScreen(
             }
 
             // Pinned Favorite Business Apps Quick Grid (workspace-scoped)
-            if (pinnedApps.isNotEmpty()) {
+            if (pinnedApps.isNotEmpty() && !portalRenderedQuickApps) {
                 item { SimplePointSectionHeader(title = tr.pinnedAppsTitle) }
                 item {
                     SimplePointCard {

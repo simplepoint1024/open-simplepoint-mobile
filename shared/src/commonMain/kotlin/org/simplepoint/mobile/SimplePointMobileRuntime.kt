@@ -41,10 +41,13 @@ import org.simplepoint.mobile.core.server.ServerDiscoveryClient
 import org.simplepoint.mobile.core.server.ServerDiscoveryResult
 import org.simplepoint.mobile.core.server.ServerProfileRepository
 import org.simplepoint.mobile.core.server.ServerProfileStore
+import org.simplepoint.mobile.feature.ai.AiAssistantStore
 import org.simplepoint.mobile.feature.analytics.AnalyticsStore
 import org.simplepoint.mobile.feature.app.AppFormRuntimeStore
 import org.simplepoint.mobile.feature.attendance.AttendanceStore
 import org.simplepoint.mobile.feature.contacts.ContactsStore
+import org.simplepoint.mobile.feature.content.ContentKind
+import org.simplepoint.mobile.feature.content.ContentStore
 import org.simplepoint.mobile.feature.invoice.InvoiceStore
 import org.simplepoint.mobile.feature.personal.PersonalHomeStore
 import org.simplepoint.mobile.feature.portal.PortalStore
@@ -170,6 +173,8 @@ class SimplePointMobileRuntime(
     val workspace = WorkspaceStore(api)
     val personal = PersonalHomeStore(api)
     val portal = PortalStore(api)
+    val content = ContentStore(api)
+    val aiAssistant = AiAssistantStore(api)
     val workflow = WorkflowStore(api)
     val analytics = AnalyticsStore(api)
     val attendance = AttendanceStore(api, clock)
@@ -970,6 +975,8 @@ class SimplePointMobileRuntime(
         val currentTenant = workspace.state.value.activeTenant?.tenantId
         personal.clearForScopeChange()
         portal.clearForScopeChange()
+        content.clearForScopeChange()
+        aiAssistant.clearForScopeChange()
         workflow.clearForScopeChange()
         analytics.clearForScopeChange()
         attendance.clearForScopeChange()

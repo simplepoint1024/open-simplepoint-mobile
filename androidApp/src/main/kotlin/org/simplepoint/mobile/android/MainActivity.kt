@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.OpenableColumns
+import android.util.Base64
 import android.view.WindowManager
 import android.webkit.MimeTypeMap
 import android.widget.Toast
@@ -87,6 +88,7 @@ import org.simplepoint.mobile.android.ui.security.DeviceBiometricHelper
 import org.simplepoint.mobile.android.ui.security.MandatoryTwoFactorDialog
 import org.simplepoint.mobile.android.ui.security.MobileBrandLaunchScreen
 import org.simplepoint.mobile.android.ui.security.QrLoginConfirmDialog
+import org.simplepoint.mobile.android.ui.shell.MainShellContentAiBundle
 import org.simplepoint.mobile.android.ui.shell.MainShellScreen
 import org.simplepoint.mobile.core.auth.AuthSessionState
 import org.simplepoint.mobile.core.auth.TenantWorkspaceContext
@@ -100,6 +102,7 @@ import org.simplepoint.mobile.core.qr.MobileQrAction
 import org.simplepoint.mobile.core.qr.MobileQrRouter
 import org.simplepoint.mobile.core.server.MobileDiscoveryDocument
 import org.simplepoint.mobile.core.server.ServerDiscoveryResult
+import org.simplepoint.mobile.feature.ai.AiChatAttachmentPayload
 import org.simplepoint.mobile.form.FormRecordState
 import androidx.compose.runtime.Composable
 import java.util.Locale
@@ -375,6 +378,37 @@ class MainActivity : FragmentActivity() {
                             runtime.formatError(ex, MobileErrorContext.UPLOAD),
                             Toast.LENGTH_SHORT
                         ).show()
+                    }
+                }
+            }
+
+            val aiAttachmentPickerLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri: Uri? ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                scope.launch {
+                    val (fileName, mimeType, bytes) = withContext(Dispatchers.IO) {
+                        readUriBytes(uri)
+                    }
+                    if (bytes == null) {
+                        Toast.makeText(this@MainActivity, "无法读取所选附件", Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
+                    val b64 = withContext(Dispatchers.Default) {
+                        Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    }
+                    val kind = if (mimeType.startsWith("image/", ignoreCase = true)) "IMAGE" else "DOCUMENT"
+                    val err = runtime.aiAssistant.addDraftAttachment(
+                        AiChatAttachmentPayload(
+                            fileName = fileName,
+                            mimeType = mimeType,
+                            size = bytes.size.toLong(),
+                            kind = kind,
+                            base64Data = b64
+                        )
+                    )
+                    if (err != null) {
+                        Toast.makeText(this@MainActivity, err, Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -725,6 +759,12 @@ class MainActivity : FragmentActivity() {
                                 invoiceCameraLauncher.launch(uri)
                             }
                         },
+                        onPickAiAttachment = {
+                            suppressNextBackgroundLock()
+                            aiAttachmentPickerLauncher.launch(
+                                arrayOf("image/*", "application/pdf", "text/*", "application/json", "*/*")
+                            )
+                        },
                         onRunWithLocationPermission = ::runWithLocationPermission,
                         onOpenQrScanner = { onScanned -> openQrScanner(onScanned = onScanned) },
                         onConnectScannedServer = ::connectServerFromRawUrl,
@@ -785,6 +825,7 @@ class MainActivity : FragmentActivity() {
         onCaptureAvatarFromCamera: () -> Unit,
         onImportInvoiceFile: () -> Unit,
         onCaptureInvoicePhoto: () -> Unit,
+        onPickAiAttachment: () -> Unit,
         onRunWithLocationPermission: (() -> Unit) -> Unit,
         onOpenQrScanner: ((String) -> Unit) -> Unit,
         onConnectScannedServer: (String) -> Unit,
@@ -799,6 +840,8 @@ class MainActivity : FragmentActivity() {
         val workspaceState by runtime.workspace.state.collectAsStateWithLifecycle()
         val personalState by runtime.personal.state.collectAsStateWithLifecycle()
         val portalState by runtime.portal.state.collectAsStateWithLifecycle()
+        val contentState by runtime.content.state.collectAsStateWithLifecycle()
+        val aiAssistantState by runtime.aiAssistant.state.collectAsStateWithLifecycle()
         val workflowState by runtime.workflow.state.collectAsStateWithLifecycle()
         val analyticsState by runtime.analytics.state.collectAsStateWithLifecycle()
         val attendanceState by runtime.attendance.state.collectAsStateWithLifecycle()
@@ -865,6 +908,28 @@ class MainActivity : FragmentActivity() {
             workspaceState = workspaceState,
             personalState = personalState,
             portalState = portalState,
+            contentAi = MainShellContentAiBundle(
+                contentState = contentState,
+                aiAssistantState = aiAssistantState,
+                onLoadContentList = bindings.onLoadContentList,
+                onOpenContentDetail = bindings.onOpenContentDetail,
+                onCloseContentDetail = runtime.content::clearDetail,
+                onAcknowledgeContent = bindings.onAcknowledgeContent,
+                onToggleNewsLike = bindings.onToggleNewsLike,
+                onPostNewsComment = bindings.onPostNewsComment,
+                onDownloadContentAttachment = bindings.onDownloadContentAttachment,
+                onLoadAiBootstrap = bindings.onLoadAiBootstrap,
+                onSelectAiAgent = runtime.aiAssistant::selectAgent,
+                onSelectAiModel = runtime.aiAssistant::selectModel,
+                onSelectAiThinkingEffort = runtime.aiAssistant::selectThinkingEffort,
+                onStartNewAiChat = runtime.aiAssistant::startNewConversation,
+                onOpenAiConversation = bindings.onOpenAiConversation,
+                onDeleteAiConversation = bindings.onDeleteAiConversation,
+                onPickAiAttachment = onPickAiAttachment,
+                onRemoveAiAttachment = runtime.aiAssistant::removeDraftAttachment,
+                onSendAiMessage = bindings.onSendAiMessage,
+                onDecideAiPendingAction = bindings.onDecideAiPendingAction
+            ),
             workflowState = workflowState,
             analyticsState = analyticsState,
             attendanceState = attendanceState,

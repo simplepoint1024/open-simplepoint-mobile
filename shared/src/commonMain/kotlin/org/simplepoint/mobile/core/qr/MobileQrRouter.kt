@@ -24,6 +24,11 @@ sealed interface MobileQrAction {
     data class OpenAnalyticsDashboard(val dashboardId: String) : MobileQrAction
     data class OpenPortalView(val portalId: String) : MobileQrAction
     data object OpenAttendance : MobileQrAction
+    data class OpenContent(val kind: String, val itemId: String? = null) : MobileQrAction
+    data class OpenAiAssistant(
+        val agentCode: String? = null,
+        val initialPrompt: String? = null
+    ) : MobileQrAction
     data class OpenExternalUrl(val url: String) : MobileQrAction
     data class PlainValue(val value: String) : MobileQrAction
 }
@@ -188,6 +193,25 @@ object MobileQrRouter {
             }
             normalizedPath == "/attendance" || normalizedPath == "/my/attendance" || normalizedPath == "/common/attendance" -> {
                 return MobileQrAction.OpenAttendance
+            }
+            normalizedPath == "/content" || normalizedPath.startsWith("/content/") -> {
+                val segments = pathOnly.trimEnd('/').removePrefix("/content").split('/').filter { it.isNotBlank() }
+                val seg0 = segments.getOrNull(0)?.lowercase().orEmpty()
+                val kind = when (seg0) {
+                    "policies", "policy" -> "POLICY"
+                    "news", "article", "articles" -> "NEWS"
+                    else -> "ANNOUNCEMENT"
+                }
+                val itemId = segments.getOrNull(1)?.takeIf { it.isNotBlank() }
+                    ?: queryParams["id"]?.takeIf { it.isNotBlank() }
+                return MobileQrAction.OpenContent(kind = kind, itemId = itemId?.let { percentDecode(it) })
+            }
+            normalizedPath == "/ai/assistant" || normalizedPath == "/ai/chat" || normalizedPath.startsWith("/ai/assistant/") -> {
+                val agentCode = queryParams["agent"]?.takeIf { it.isNotBlank() }
+                    ?: queryParams["agentCode"]?.takeIf { it.isNotBlank() }
+                val initialPrompt = queryParams["q"]?.takeIf { it.isNotBlank() }
+                    ?: queryParams["prompt"]?.takeIf { it.isNotBlank() }
+                return MobileQrAction.OpenAiAssistant(agentCode = agentCode, initialPrompt = initialPrompt)
             }
         }
 

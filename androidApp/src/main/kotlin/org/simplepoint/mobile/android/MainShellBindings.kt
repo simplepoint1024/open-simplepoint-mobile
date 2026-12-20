@@ -18,6 +18,7 @@ import org.simplepoint.mobile.core.design.AppearancePreference
 import org.simplepoint.mobile.core.location.GeoCoordinateMath
 import org.simplepoint.mobile.core.network.MobileErrorContext
 import org.simplepoint.mobile.core.server.MobileDiscoveryDocument
+import org.simplepoint.mobile.feature.ai.AiPageContext
 import org.simplepoint.mobile.feature.analytics.AnalyticsDateRangePreset
 import org.simplepoint.mobile.feature.app.PendingReferenceMappingUiState
 import org.simplepoint.mobile.feature.attendance.PunchType
@@ -27,6 +28,8 @@ import org.simplepoint.mobile.feature.contacts.ContactsTabSection
 import org.simplepoint.mobile.feature.contacts.ExternalContactInput
 import org.simplepoint.mobile.feature.contacts.ExternalContactScope
 import org.simplepoint.mobile.feature.contacts.FavoriteTargetType
+import org.simplepoint.mobile.feature.content.ContentAttachmentItem
+import org.simplepoint.mobile.feature.content.ContentKind
 import org.simplepoint.mobile.feature.invoice.BudgetBasis
 import org.simplepoint.mobile.feature.invoice.CreateManualInvoiceCommand
 import org.simplepoint.mobile.feature.invoice.InvoiceAllocationPreviewItem
@@ -775,6 +778,85 @@ internal class MainShellBindings(
             activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(otpauthUrl)))
         }.onFailure {
             showToast("本机未检测到身份验证器应用，请复制密钥后在验证器中手动添加")
+        }
+    }
+
+    // Enterprise Content Center
+    val onLoadContentList: (ContentKind, String, Boolean) -> Unit = { kind, keyword, append ->
+        launchScoped { d, c -> runtime.content.loadList(d, c, kind = kind, keyword = keyword, append = append) }
+    }
+    val onOpenContentDetail: (ContentKind, String) -> Unit = { kind, id ->
+        launchScoped { d, c -> runtime.content.loadDetail(d, c, kind, id) }
+    }
+    val onAcknowledgeContent: (ContentKind, String, String?) -> Unit = { kind, id, remark ->
+        launchScoped { d, c ->
+            runtime.content.acknowledge(d, c, kind, id, remark)
+                .onSuccess { showToast("已确认签收") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.SUBMIT) }
+        }
+    }
+    val onToggleNewsLike: (String) -> Unit = { newsId ->
+        launchScoped { d, c ->
+            runtime.content.toggleNewsLike(d, c, newsId)
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.SUBMIT) }
+        }
+    }
+    val onPostNewsComment: (String, String) -> Unit = { newsId, body ->
+        launchScoped { d, c ->
+            runtime.content.postNewsComment(d, c, newsId, body)
+                .onSuccess { showToast("评论已发表") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.SUBMIT) }
+        }
+    }
+    val onDownloadContentAttachment: (ContentAttachmentItem) -> Unit = { att ->
+        val objId = att.objectId?.trim().orEmpty()
+        if (objId.isNotEmpty()) {
+            launchScoped { d, c ->
+                runCatching {
+                    runtime.api.getBytes(d, "/common/object-storage/objects/$objId/content", c)
+                }.onSuccess { bytes ->
+                    onOpenDownloadedAttachment(
+                        FormAttachmentItem(
+                            id = objId,
+                            name = att.fileName.ifBlank { "attachment.bin" },
+                            size = att.sizeBytes ?: bytes.size.toLong()
+                        ),
+                        bytes
+                    )
+                }.onFailure { ex -> showErrorToast(ex, MobileErrorContext.DOWNLOAD) }
+            }
+        }
+    }
+
+    // Global AI Assistant
+    val onLoadAiBootstrap: (String?) -> Unit = { preferredAgent ->
+        launchScoped { d, c -> runtime.aiAssistant.loadBootstrap(d, c, preferredAgentCode = preferredAgent) }
+    }
+    val onOpenAiConversation: (String) -> Unit = { conversationId ->
+        launchScoped { d, c -> runtime.aiAssistant.openConversation(d, c, conversationId) }
+    }
+    val onDeleteAiConversation: (String) -> Unit = { conversationId ->
+        launchScoped { d, c ->
+            runtime.aiAssistant.deleteConversation(d, c, conversationId)
+                .onSuccess { showToast("会话已删除") }
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.SUBMIT) }
+        }
+    }
+    val onSendAiMessage: (String) -> Unit = { text ->
+        launchScoped { d, c ->
+            val tenantTitle = runtime.workspace.state.value.activeTenant?.tenantName
+            runtime.aiAssistant.sendMessage(
+                discovery = d,
+                workspace = c,
+                text = text,
+                pageContext = AiPageContext(route = "/mobile/ai/assistant", title = tenantTitle)
+            )
+        }
+    }
+    val onDecideAiPendingAction: (String, Boolean) -> Unit = { actionId, approve ->
+        launchScoped { d, c ->
+            runtime.aiAssistant.decidePendingAction(d, c, actionId, approve)
+                .onFailure { ex -> showErrorToast(ex, MobileErrorContext.SUBMIT) }
         }
     }
 }

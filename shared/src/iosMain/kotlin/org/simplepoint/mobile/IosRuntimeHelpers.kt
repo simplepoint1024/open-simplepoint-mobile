@@ -18,13 +18,18 @@ import org.simplepoint.mobile.core.network.defaultSimplePointJson
 import org.simplepoint.mobile.core.server.MobileAppReleaseMetadata
 import org.simplepoint.mobile.core.server.PlainStringPreferences
 import org.simplepoint.mobile.core.server.PreferencesServerProfileStore
+import org.simplepoint.mobile.feature.ai.AiAgentItem
+import org.simplepoint.mobile.feature.ai.AiChatAttachmentPayload
+import org.simplepoint.mobile.feature.ai.AiPageContext
 import org.simplepoint.mobile.feature.analytics.AnalyticsWidgetResult
 import org.simplepoint.mobile.feature.app.AppFormRuntimeStore
 import org.simplepoint.mobile.feature.app.AppFormRuntimeUiState
 import org.simplepoint.mobile.feature.app.AppRecordEditorState
 import org.simplepoint.mobile.feature.contacts.ContactMemberView
 import org.simplepoint.mobile.feature.contacts.ContactOrgNodeView
+import org.simplepoint.mobile.feature.content.ContentKind
 import org.simplepoint.mobile.feature.invoice.OwnershipScope
+import org.simplepoint.mobile.feature.portal.PortalWidgetInstance
 import org.simplepoint.mobile.feature.workflow.WorkflowRuntimeForm
 import org.simplepoint.mobile.feature.workspace.MobileAppEntry
 import org.simplepoint.mobile.form.ApplicationFormRecordView
@@ -271,4 +276,47 @@ object IosRuntimeBridge {
             locale = locale
         )
     }
+
+    fun contentKindFromWire(raw: String?): ContentKind = ContentKind.fromWire(raw)
+
+    fun widgetConfigString(widget: PortalWidgetInstance, key: String): String? =
+        widget.configString(key)
+
+    fun widgetConfigInt(widget: PortalWidgetInstance, key: String, defaultValue: Int): Int =
+        widget.configInt(key, defaultValue)
+
+    fun widgetConfigBoolean(widget: PortalWidgetInstance, key: String, defaultValue: Boolean): Boolean =
+        widget.configBoolean(key, defaultValue)
+
+    fun widgetPresetPrompts(widget: PortalWidgetInstance): List<String> =
+        widget.presetPrompts()
+
+    fun createAiAttachmentPayload(
+        fileName: String,
+        mimeType: String,
+        base64Data: String,
+        size: Long,
+        kind: String
+    ): AiChatAttachmentPayload = AiChatAttachmentPayload(
+        fileName = fileName,
+        mimeType = mimeType,
+        base64Data = base64Data,
+        size = size,
+        kind = kind
+    )
+
+    fun createAiPageContext(
+        route: String?,
+        title: String?
+    ): AiPageContext = AiPageContext(
+        route = route,
+        title = title
+    )
+
+    fun findPortalAgent(
+        agents: List<AiAgentItem>,
+        preferredCode: String?
+    ): AiAgentItem? = preferredCode?.let { code ->
+        agents.firstOrNull { it.code.equals(code, ignoreCase = true) }
+    } ?: agents.firstOrNull { it.publishToGlobalCopilot } ?: agents.firstOrNull()
 }

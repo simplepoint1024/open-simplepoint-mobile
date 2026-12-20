@@ -26,9 +26,15 @@
     "notificationsStream": "/common/notifications/stream",
     "mobileDevices": "/common/notifications/devices",
     "attendance": "/common/attendance",
+    "contacts": "/common/contacts",
+    "portal": "/common/portal",
+    "content": "/common/content",
+    "globalSearch": "/common/search",
     "workflowPending": "/workflow/tasks/pending",
     "workflowCompleted": "/workflow/tasks/completed",
-    "analytics": "/app/analytics"
+    "analytics": "/app/analytics",
+    "aiAssistant": "/ai/assistant",
+    "infra": "/auditing/infra"
   },
   "capabilities": {
     "bearerApi": true,
@@ -37,7 +43,13 @@
     "analytics": true,
     "notifications": true,
     "mobilePush": true,
-    "attendance": true
+    "attendance": true,
+    "contacts": true,
+    "portal": true,
+    "content": true,
+    "aiAssistant": true,
+    "globalSearch": true,
+    "infra": true
   },
   "minSupportedAppVersion": "1.0.0"
 }

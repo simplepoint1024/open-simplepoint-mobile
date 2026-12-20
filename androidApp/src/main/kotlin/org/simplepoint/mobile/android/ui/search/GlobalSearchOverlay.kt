@@ -24,12 +24,17 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AssignmentTurnedIn
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Contacts
+import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -66,6 +71,7 @@ import org.simplepoint.mobile.feature.contacts.ContactMemberView
 import org.simplepoint.mobile.feature.contacts.ExternalContactView
 import org.simplepoint.mobile.feature.personal.PersonalTodoView
 import org.simplepoint.mobile.feature.search.GlobalSearchUiState
+import org.simplepoint.mobile.feature.search.GlobalServerSearchHit
 import org.simplepoint.mobile.feature.workflow.WorkflowInstanceSummary
 import org.simplepoint.mobile.feature.workflow.WorkflowTaskSummary
 import org.simplepoint.mobile.feature.workspace.MobileAppEntry
@@ -73,8 +79,11 @@ import org.simplepoint.mobile.feature.workspace.MobileAppEntry
 @Composable
 fun GlobalSearchOverlay(
     searchState: GlobalSearchUiState,
+    hasAiAccess: Boolean = false,
     onSearch: (String) -> Unit,
     onBack: () -> Unit,
+    onOpenServerHit: (GlobalServerSearchHit) -> Unit = {},
+    onAskAi: (String) -> Unit = {},
     onOpenApp: (MobileAppEntry) -> Unit,
     onOpenMember: (ContactMemberView) -> Unit,
     onOpenExternalContact: (ExternalContactView) -> Unit,
@@ -190,6 +199,48 @@ fun GlobalSearchOverlay(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (hasAiAccess) {
+                item(key = "global-search-ask-ai") {
+                    val isEn = tr.locale.startsWith("en", ignoreCase = true)
+                    val trimmed = query.trim()
+                    Surface(
+                        onClick = { onAskAi(trimmed) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = sp.cardShape,
+                        color = sp.selectedColor.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, sp.primaryColor.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = sp.primaryColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = if (trimmed.isNotEmpty()) {
+                                    if (isEn) "Ask AI Assistant about \"$trimmed\"" else "交给 AI 助手深度分析：「$trimmed」"
+                                } else {
+                                    if (isEn) "Open AI Assistant" else "直接向 AI 全局助手提问"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = sp.onSurfaceColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
             if (query.isBlank()) {
                 item {
                     SimplePointEmptyState(
@@ -207,6 +258,65 @@ fun GlobalSearchOverlay(
                     )
                 }
             } else {
+                // 0. Unified Server Categories (/common/search: Policy, Announcement, News, Contact, Workflow, Knowledge)
+                val isEn = tr.locale.startsWith("en", ignoreCase = true)
+                searchState.serverCategories.forEach { cat ->
+                    val sectionLabel = when (cat.type.uppercase()) {
+                        "POLICY" -> if (isEn) "Policies" else "规章制度"
+                        "ANNOUNCEMENT" -> if (isEn) "Announcements" else "通知公告"
+                        "NEWS" -> if (isEn) "Company News" else "新闻动态"
+                        "CONTACT" -> if (isEn) "Contacts" else "通讯录"
+                        "WORKFLOW" -> if (isEn) "Approvals" else "待办审批"
+                        "KNOWLEDGE" -> if (isEn) "Knowledge Base" else "知识库"
+                        else -> cat.key
+                    }
+                    val catIcon = when (cat.type.uppercase()) {
+                        "POLICY" -> Icons.AutoMirrored.Outlined.MenuBook
+                        "ANNOUNCEMENT" -> Icons.Outlined.Campaign
+                        "NEWS" -> Icons.Outlined.Newspaper
+                        "CONTACT" -> Icons.Outlined.PersonOutline
+                        "WORKFLOW" -> Icons.Outlined.AssignmentTurnedIn
+                        "KNOWLEDGE" -> Icons.Outlined.School
+                        else -> Icons.Outlined.Search
+                    }
+                    item(key = "srv-cat-hdr-${cat.type}") {
+                        SimplePointSectionHeader(title = "$sectionLabel (${cat.items.size})")
+                    }
+                    items(cat.items, key = { "srv-hit-${cat.type}-${it.id}" }) { hit ->
+                        SimplePointCard(onClick = { onOpenServerHit(hit) }) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(catIcon, contentDescription = null, tint = sp.primaryColor, modifier = Modifier.size(20.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = hit.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = sp.onSurfaceColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    hit.snippet?.takeIf { it.isNotBlank() }?.let { snip ->
+                                        Text(
+                                            text = snip,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = sp.onSurfaceVariantColor,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                hit.badge?.takeIf { it.isNotBlank() }?.let { badge ->
+                                    SimplePointStatusBadge(label = badge, tone = SemanticStatusTone.INFO)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // 1. Business Apps
                 if (searchState.apps.isNotEmpty()) {
                     item { SimplePointSectionHeader(title = "${tr.globalSearchSectionApps} (${searchState.apps.size})") }

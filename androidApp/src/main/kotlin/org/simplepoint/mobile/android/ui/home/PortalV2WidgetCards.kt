@@ -63,30 +63,46 @@ import org.simplepoint.mobile.android.theme.SimplePointStatusBadge
 import org.simplepoint.mobile.core.design.SemanticStatusTone
 import org.simplepoint.mobile.core.design.SimplePointDesignSystem
 import org.simplepoint.mobile.core.temporal.TemporalFormatter
+import org.simplepoint.mobile.feature.content.ContentKind
 import org.simplepoint.mobile.feature.personal.PersonalHomeUiState
 import org.simplepoint.mobile.feature.portal.PortalApprovalSnapshot
+import org.simplepoint.mobile.feature.portal.PortalBannerSlide
 import org.simplepoint.mobile.feature.portal.PortalMetricSnapshot
 import org.simplepoint.mobile.feature.portal.PortalTeamDirectorySnapshot
 import org.simplepoint.mobile.feature.portal.PortalUiState
 import org.simplepoint.mobile.feature.portal.PortalWidgetInstance
+import org.simplepoint.mobile.feature.workspace.MobileAppEntry
+import org.simplepoint.mobile.feature.workspace.WorkspaceUiState
 import kotlin.math.roundToInt
 
 internal val PORTAL_DYNAMIC_WIDGET_TYPES = setOf(
+    "platform.welcome",
+    "platform.quick-apps",
+    "platform.local-context",
     "platform.section",
     "analytics.dashboard",
     "analytics.widget-slice",
     "app.form-list",
     "content.markdown",
+    "content.announcements",
+    "content.policies",
+    "content.news-feed",
     "platform.quick-links",
     "workflow.approval-center",
     "app.form-quick-create",
     "app.metric-card",
     "layout.tabs",
     "ai.assistant-entry",
+    "ai.agent-chat",
     "content.banner-carousel",
     "personal.schedule-agenda",
     "contacts.team-directory",
-    "storage.featured-docs"
+    "storage.featured-docs",
+    "infra.service-health",
+    "infra.mq-overview",
+    "infra.service-routes",
+    "infra.config-changes",
+    "ops.admin-health"
 )
 
 @Composable
@@ -94,6 +110,9 @@ fun PortalDynamicWidgetCard(
     widget: PortalWidgetInstance,
     portalState: PortalUiState,
     personalState: PersonalHomeUiState,
+    workspaceState: WorkspaceUiState = WorkspaceUiState(),
+    quickApps: List<MobileAppEntry> = workspaceState.publishedAppEntries,
+    hasAiAccess: Boolean = false,
     onOpenPublishedPage: (String, String) -> Unit,
     onOpenAnalyticsDashboard: (String?) -> Unit,
     onOpenWorkflowPending: () -> Unit,
@@ -103,10 +122,33 @@ fun PortalDynamicWidgetCard(
     onOpenPersonalTodos: () -> Unit,
     onOpenContacts: () -> Unit,
     onOpenContactMemberDetail: (String) -> Unit,
+    onOpenContentCenter: (ContentKind) -> Unit = {},
+    onOpenContentDetail: (ContentKind, String) -> Unit = { _, _ -> },
+    onOpenAiAssistant: (agentCode: String?, initialPrompt: String?) -> Unit = { _, _ -> },
+    onOpenGlobalSearch: () -> Unit = {},
     onOpenRoute: (String) -> Unit,
     onOpenExternalUrl: (String) -> Unit
 ) {
     when (widget.widgetType) {
+        "platform.welcome" -> PortalWelcomeCard(
+            widget = widget,
+            workspaceState = workspaceState,
+            personalState = personalState,
+            hasAiAccess = hasAiAccess,
+            onOpenAiAssistant = onOpenAiAssistant,
+            onOpenGlobalSearch = onOpenGlobalSearch
+        )
+        "platform.quick-apps" -> PortalQuickAppsCard(
+            widget = widget,
+            apps = quickApps,
+            onOpenPublishedPage = onOpenPublishedPage,
+            onOpenRoute = onOpenRoute
+        )
+        "platform.local-context" -> PortalLocalContextCard(
+            widget = widget,
+            workspaceState = workspaceState,
+            personalState = personalState
+        )
         "platform.section" -> PortalSectionWidgetCard(widget = widget)
         "analytics.dashboard", "analytics.widget-slice" -> PortalEmbeddedAnalyticsCard(
             widget = widget,
@@ -120,6 +162,27 @@ fun PortalDynamicWidgetCard(
             onOpenPublishedPage = onOpenPublishedPage
         )
         "content.markdown" -> PortalMarkdownWidgetCard(widget = widget)
+        "content.announcements" -> PortalContentFeedCard(
+            widget = widget,
+            kind = ContentKind.ANNOUNCEMENT,
+            snapshot = portalState.embeddedContentFeeds[widget.instanceId],
+            onOpenContentCenter = onOpenContentCenter,
+            onOpenContentDetail = onOpenContentDetail
+        )
+        "content.policies" -> PortalContentFeedCard(
+            widget = widget,
+            kind = ContentKind.POLICY,
+            snapshot = portalState.embeddedContentFeeds[widget.instanceId],
+            onOpenContentCenter = onOpenContentCenter,
+            onOpenContentDetail = onOpenContentDetail
+        )
+        "content.news-feed" -> PortalContentFeedCard(
+            widget = widget,
+            kind = ContentKind.NEWS,
+            snapshot = portalState.embeddedContentFeeds[widget.instanceId],
+            onOpenContentCenter = onOpenContentCenter,
+            onOpenContentDetail = onOpenContentDetail
+        )
         "platform.quick-links" -> PortalQuickLinksWidgetCard(
             widget = widget,
             onOpenRoute = onOpenRoute,
@@ -146,6 +209,9 @@ fun PortalDynamicWidgetCard(
             widget = widget,
             portalState = portalState,
             personalState = personalState,
+            workspaceState = workspaceState,
+            quickApps = quickApps,
+            hasAiAccess = hasAiAccess,
             onOpenPublishedPage = onOpenPublishedPage,
             onOpenAnalyticsDashboard = onOpenAnalyticsDashboard,
             onOpenWorkflowPending = onOpenWorkflowPending,
@@ -155,15 +221,26 @@ fun PortalDynamicWidgetCard(
             onOpenPersonalTodos = onOpenPersonalTodos,
             onOpenContacts = onOpenContacts,
             onOpenContactMemberDetail = onOpenContactMemberDetail,
+            onOpenContentCenter = onOpenContentCenter,
+            onOpenContentDetail = onOpenContentDetail,
+            onOpenAiAssistant = onOpenAiAssistant,
+            onOpenGlobalSearch = onOpenGlobalSearch,
             onOpenRoute = onOpenRoute,
             onOpenExternalUrl = onOpenExternalUrl
         )
+        "ai.agent-chat" -> PortalAgentChatCard(
+            widget = widget,
+            agents = portalState.embeddedAiAgents,
+            onOpenAiAssistant = onOpenAiAssistant
+        )
         "ai.assistant-entry" -> PortalAiAssistantCard(
             widget = widget,
+            onOpenAiAssistant = onOpenAiAssistant,
             onOpenRoute = onOpenRoute
         )
         "content.banner-carousel" -> PortalBannerCarouselCard(
             widget = widget,
+            dynamicBanners = portalState.embeddedBanners[widget.instanceId].orEmpty(),
             onOpenRoute = onOpenRoute,
             onOpenExternalUrl = onOpenExternalUrl
         )
@@ -183,6 +260,15 @@ fun PortalDynamicWidgetCard(
             widget = widget,
             onOpenRoute = onOpenRoute,
             onOpenExternalUrl = onOpenExternalUrl
+        )
+        "infra.service-health",
+        "infra.mq-overview",
+        "infra.service-routes",
+        "infra.config-changes",
+        "ops.admin-health" -> PortalInfraMonitorCard(
+            widget = widget,
+            snapshot = portalState.infraSnapshot,
+            errorMessage = portalState.infraError
         )
     }
 }
@@ -520,6 +606,9 @@ fun PortalTabContainerCard(
     widget: PortalWidgetInstance,
     portalState: PortalUiState,
     personalState: PersonalHomeUiState,
+    workspaceState: WorkspaceUiState = WorkspaceUiState(),
+    quickApps: List<MobileAppEntry> = workspaceState.publishedAppEntries,
+    hasAiAccess: Boolean = false,
     onOpenPublishedPage: (String, String) -> Unit,
     onOpenAnalyticsDashboard: (String?) -> Unit,
     onOpenWorkflowPending: () -> Unit,
@@ -529,6 +618,10 @@ fun PortalTabContainerCard(
     onOpenPersonalTodos: () -> Unit,
     onOpenContacts: () -> Unit,
     onOpenContactMemberDetail: (String) -> Unit,
+    onOpenContentCenter: (ContentKind) -> Unit = {},
+    onOpenContentDetail: (ContentKind, String) -> Unit = { _, _ -> },
+    onOpenAiAssistant: (agentCode: String?, initialPrompt: String?) -> Unit = { _, _ -> },
+    onOpenGlobalSearch: () -> Unit = {},
     onOpenRoute: (String) -> Unit,
     onOpenExternalUrl: (String) -> Unit
 ) {
@@ -577,6 +670,9 @@ fun PortalTabContainerCard(
             widget = virtualChild,
             portalState = portalState,
             personalState = personalState,
+            workspaceState = workspaceState,
+            quickApps = quickApps,
+            hasAiAccess = hasAiAccess,
             onOpenPublishedPage = onOpenPublishedPage,
             onOpenAnalyticsDashboard = onOpenAnalyticsDashboard,
             onOpenWorkflowPending = onOpenWorkflowPending,
@@ -586,6 +682,10 @@ fun PortalTabContainerCard(
             onOpenPersonalTodos = onOpenPersonalTodos,
             onOpenContacts = onOpenContacts,
             onOpenContactMemberDetail = onOpenContactMemberDetail,
+            onOpenContentCenter = onOpenContentCenter,
+            onOpenContentDetail = onOpenContentDetail,
+            onOpenAiAssistant = onOpenAiAssistant,
+            onOpenGlobalSearch = onOpenGlobalSearch,
             onOpenRoute = onOpenRoute,
             onOpenExternalUrl = onOpenExternalUrl
         )
@@ -595,12 +695,36 @@ fun PortalTabContainerCard(
 @Composable
 fun PortalBannerCarouselCard(
     widget: PortalWidgetInstance,
+    dynamicBanners: List<org.simplepoint.mobile.feature.content.PortalBannerFeedItem> = emptyList(),
     onOpenRoute: (String) -> Unit,
     onOpenExternalUrl: (String) -> Unit
 ) {
     val sp = LocalSimplePointTheme.current
     val tr = LocalMobileStrings.current
-    val slides = remember(widget, tr.locale) { widget.bannerSlides(tr.locale) }
+    val isEn = tr.locale.startsWith("en", ignoreCase = true)
+    val slides = remember(widget, tr.locale, dynamicBanners) {
+        val dynamicSlides = dynamicBanners.map { b ->
+            PortalBannerSlide(
+                slideId = "dyn-${b.id}",
+                title = b.title,
+                subtitle = b.subtitle,
+                badge = when (b.sourceType.uppercase()) {
+                    "ANNOUNCEMENT" -> if (isEn) "Notice" else "公告"
+                    else -> if (isEn) "News" else "新闻"
+                },
+                imageUrl = b.imageUrl,
+                linkUrl = b.linkUrl.takeIf { it.isNotBlank() },
+                tone = b.tone
+            )
+        }
+        val staticSlides = widget.bannerSlides(tr.locale)
+        val mode = widget.configString("sourceMode")?.uppercase() ?: "CONTENT_NEWS"
+        when (mode) {
+            "STATIC" -> staticSlides
+            "CONTENT_MIXED" -> (dynamicSlides + staticSlides).ifEmpty { staticSlides }
+            else -> dynamicSlides.ifEmpty { staticSlides }
+        }
+    }
     if (slides.isEmpty()) return
     var currentIdx by remember(widget.instanceId, slides.size) { mutableIntStateOf(0) }
     val slide = slides[currentIdx.coerceIn(0, slides.lastIndex)]
@@ -696,12 +820,13 @@ fun PortalBannerCarouselCard(
 @Composable
 fun PortalAiAssistantCard(
     widget: PortalWidgetInstance,
+    onOpenAiAssistant: (agentCode: String?, initialPrompt: String?) -> Unit = { _, _ -> },
     onOpenRoute: (String) -> Unit
 ) {
     val sp = LocalSimplePointTheme.current
     val tr = LocalMobileStrings.current
     val isEn = tr.locale.startsWith("en", ignoreCase = true)
-    val targetPath = widget.configString("targetPath") ?: "/ai/chat"
+    val agentCode = widget.configString("agentCode")
     val prompts = widget.presetPrompts()
 
     SimplePointCard {
@@ -730,7 +855,7 @@ fun PortalAiAssistantCard(
                     )
                 }
                 TextButton(
-                    onClick = { onOpenRoute(targetPath) },
+                    onClick = { onOpenAiAssistant(agentCode, null) },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(if (isEn) "Ask AI" else "发起对话", style = MaterialTheme.typography.labelMedium)
@@ -750,7 +875,7 @@ fun PortalAiAssistantCard(
                 ) {
                     prompts.take(4).forEach { prompt ->
                         Surface(
-                            onClick = { onOpenRoute(targetPath) },
+                            onClick = { onOpenAiAssistant(agentCode, prompt) },
                             shape = RoundedCornerShape(14.dp),
                             color = sp.selectedColor.copy(alpha = 0.55f),
                             border = BorderStroke(1.dp, sp.primaryColor.copy(alpha = 0.25f))

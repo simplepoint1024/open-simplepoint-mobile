@@ -3,9 +3,18 @@ import SwiftUI
 struct HomeView: View {
     @Environment(\.spTheme) private var theme
     @ObservedObject var controller: MobileAppController
-    let onOpenAnalytics: () -> Void
+    let onOpenAnalytics: (String?) -> Void
     let onOpenAttendance: () -> Void
     let onOpenInvoiceWallet: () -> Void
+    let onOpenContentCenter: (ContentCategoryTab) -> Void
+    let onOpenContentDetail: (ContentCategoryTab, String) -> Void
+    let onOpenAiAssistant: (String?, String?) -> Void
+    let onOpenGlobalSearch: () -> Void
+    let onOpenPublishedPage: (String, String) -> Void
+    let onOpenWorkflowPending: () -> Void
+    let onOpenWorkflowTaskId: (String) -> Void
+    let onOpenWorkflowInstanceId: (String) -> Void
+    let onOpenContacts: () -> Void
     let onOpenRoute: (String?) -> Void
 
     @State private var showCreateTodoSheet: Bool = false
@@ -73,6 +82,57 @@ struct HomeView: View {
                     SimplePointErrorBanner(message: error)
                 }
 
+                // Dynamic 4-Space Enterprise Portal Widgets (in exact portal order)
+                let portalHasAttendance = controller.portalWidgets.contains { $0.widgetType == "attendance.quick-punch" }
+                let portalHasContent = controller.portalWidgets.contains {
+                    $0.widgetType == "content.announcements" || $0.widgetType == "content.policies" || $0.widgetType == "content.news-feed"
+                }
+                if !controller.portalWidgets.isEmpty || controller.portalActiveOption != nil {
+                    PortalWidgetsView(
+                        controller: controller,
+                        onOpenAnalytics: onOpenAnalytics,
+                        onOpenAttendance: onOpenAttendance,
+                        onOpenContentCenter: onOpenContentCenter,
+                        onOpenContentDetail: onOpenContentDetail,
+                        onOpenAiAssistant: onOpenAiAssistant,
+                        onOpenGlobalSearch: onOpenGlobalSearch,
+                        onOpenPublishedPage: onOpenPublishedPage,
+                        onOpenWorkflowPending: onOpenWorkflowPending,
+                        onOpenWorkflowTaskId: onOpenWorkflowTaskId,
+                        onOpenWorkflowInstanceId: onOpenWorkflowInstanceId,
+                        onOpenContacts: onOpenContacts,
+                        onOpenRoute: onOpenRoute
+                    )
+                }
+
+                // Enterprise Content Center shortcut when not already embedded in portal
+                if controller.hasContentAccess && !portalHasContent {
+                    Button {
+                        onOpenContentCenter(.announcement)
+                    } label: {
+                        SimplePointCard {
+                            HStack(spacing: 12) {
+                                Image(systemName: "megaphone")
+                                    .font(.title3)
+                                    .foregroundStyle(theme.palette.primary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("企业内容中心")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(theme.palette.onSurface)
+                                    Text("通知公告 · 规章制度 · 新闻动态")
+                                        .font(.caption)
+                                        .foregroundStyle(theme.palette.onSurfaceVariant)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption)
+                                    .foregroundStyle(theme.palette.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 // Overview Metrics Grid
                 HStack {
                     Text("工作台概览")
@@ -103,7 +163,7 @@ struct HomeView: View {
                 }
 
                 // Authorized Attendance Entry (strictly from server capabilities)
-                if controller.hasAttendanceAccess {
+                if controller.hasAttendanceAccess && !portalHasAttendance {
                     Button(action: onOpenAttendance) {
                         SimplePointCard {
                             HStack(spacing: 12) {
@@ -164,7 +224,9 @@ struct HomeView: View {
 
                 // Authorized Cross-App Analytics Entry
                 if controller.hasAnalyticsAccess {
-                    Button(action: onOpenAnalytics) {
+                    Button {
+                        onOpenAnalytics(nil)
+                    } label: {
                         SimplePointCard {
                             HStack(spacing: 12) {
                                 Image(systemName: "chart.bar.xaxis")

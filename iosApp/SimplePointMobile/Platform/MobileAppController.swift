@@ -463,6 +463,8 @@ final class MobileAppController: ObservableObject {
     @Published var hasAnalyticsAccess: Bool = false
     @Published var hasAttendanceAccess: Bool = false
     @Published var hasInvoiceAccess: Bool = false
+    @Published var hasContentAccess: Bool = false
+    @Published var hasAiAccess: Bool = false
     @Published var appearancePreset: SimplePointPreset = .classic
     @Published var appearanceMode: SimplePointThemeMode = .light
     @Published var appearanceSyncPending: Bool = false
@@ -629,9 +631,10 @@ final class MobileAppController: ObservableObject {
     @Published var invoiceSharesLoading: Bool = false
     @Published var invoicePreviewLoading: Bool = false
 
-    // Global Search (1:1 parity with Android GlobalSearchOverlay)
+    // Global Search (1:1 parity with Android GlobalSearchOverlay + unified /common/search)
     @Published var globalSearchQuery: String = ""
     @Published var globalSearchLoading: Bool = false
+    @Published var globalSearchServerCategories: [GlobalServerSearchCategoryItem] = []
     @Published var globalSearchApps: [PublishedAppItem] = []
     @Published var globalSearchMembers: [ContactMemberItem] = []
     @Published var globalSearchExternalContacts: [ContactExternalItem] = []
@@ -639,6 +642,48 @@ final class MobileAppController: ObservableObject {
     @Published var globalSearchWorkflowInstances: [WorkflowInstanceItem] = []
     @Published var globalSearchTodos: [PersonalTodoItem] = []
     @Published var globalSearchError: String?
+
+    // Dynamic 4-Space Portal
+    @Published var portalLoading: Bool = false
+    @Published var portalCanSwitch: Bool = false
+    @Published var portalActiveOption: PortalOptionItem?
+    @Published var portalAvailableOptions: [PortalOptionItem] = []
+    @Published var portalWidgets: [PortalWidgetItem] = []
+    @Published var portalInfraOverview: PortalInfraOverviewData?
+    @Published var portalInfraError: String?
+    @Published var portalError: String?
+
+    // Enterprise Content Center
+    @Published var contentActiveKind: ContentCategoryTab = .announcement
+    @Published var contentLoading: Bool = false
+    @Published var contentLoadingMore: Bool = false
+    @Published var contentDetailLoading: Bool = false
+    @Published var contentActionBusy: Bool = false
+    @Published var contentAnnouncements: [ContentEntryItem] = []
+    @Published var contentPolicies: [ContentEntryItem] = []
+    @Published var contentNews: [ContentEntryItem] = []
+    @Published var contentHasMoreAnnouncements: Bool = false
+    @Published var contentHasMorePolicies: Bool = false
+    @Published var contentHasMoreNews: Bool = false
+    @Published var contentSelectedItem: ContentEntryItem?
+    @Published var contentSelectedComments: [ContentCommentRow] = []
+    @Published var contentFeedback: String?
+    @Published var contentError: String?
+
+    // Global AI Assistant
+    @Published var aiLoading: Bool = false
+    @Published var aiSending: Bool = false
+    @Published var aiDecidingActionId: String?
+    @Published var aiAgents: [AiAgentChoiceItem] = []
+    @Published var aiGlobalModels: [AiModelChoiceItem] = []
+    @Published var aiConversations: [AiConversationSummaryRow] = []
+    @Published var aiActiveConversationId: String?
+    @Published var aiActiveAgentCode: String?
+    @Published var aiSelectedModelId: String?
+    @Published var aiSelectedThinkingEffort: String = "MEDIUM"
+    @Published var aiMessages: [AiMessageRow] = []
+    @Published var aiDraftAttachments: [AiDraftAttachmentRow] = []
+    @Published var aiError: String?
     @Published var invoicePreview: InvoicePreviewItem?
     @Published var invoicePreviewError: String?
     @Published var invoiceTraceLoading: Bool = false
@@ -672,7 +717,7 @@ final class MobileAppController: ObservableObject {
     }
 
     #if canImport(SimplePointShared)
-    private lazy var runtime: SimplePointMobileRuntime = IosRuntimeBridge.shared.createRuntime(
+    internal lazy var runtime: SimplePointMobileRuntime = IosRuntimeBridge.shared.createRuntime(
         vault: keychain,
         prefs: UserDefaultsServerPrefs(),
         appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0",
@@ -992,6 +1037,7 @@ final class MobileAppController: ObservableObject {
     func clearGlobalSearch() {
         globalSearchQuery = ""
         globalSearchLoading = false
+        globalSearchServerCategories = []
         globalSearchApps = []
         globalSearchMembers = []
         globalSearchExternalContacts = []
@@ -1009,6 +1055,8 @@ final class MobileAppController: ObservableObject {
         onOpenAnalytics: (String?) -> Void,
         onOpenAttendance: () -> Void,
         onOpenInvoiceWallet: () -> Void,
+        onOpenContent: (String, String?) -> Void = { _, _ in },
+        onOpenAiAssistant: (String?, String?) -> Void = { _, _ in },
         onPlainValue: (String) -> Void
     ) async {
         let trimmed = rawPayload.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1060,7 +1108,16 @@ final class MobileAppController: ObservableObject {
             if hasAttendanceAccess {
                 onOpenAttendance()
             }
-        } else if effectiveAction is MobileQrActionOpenPortalView || effectiveAction is MobileQrActionOpenPersonalSection {
+        } else if let contentAction = effectiveAction as? MobileQrActionOpenContent {
+            onOpenContent(contentAction.kind, contentAction.itemId)
+        } else if let aiAction = effectiveAction as? MobileQrActionOpenAiAssistant {
+            if hasAiAccess {
+                onOpenAiAssistant(aiAction.agentCode, aiAction.initialPrompt)
+            }
+        } else if let portalView = effectiveAction as? MobileQrActionOpenPortalView {
+            activeTab = .home
+            await openPortalView(portalView.portalId)
+        } else if effectiveAction is MobileQrActionOpenPersonalSection {
             activeTab = .home
         } else if let external = effectiveAction as? MobileQrActionOpenExternalUrl {
             if let url = URL(string: external.url) {
@@ -2342,7 +2399,7 @@ final class MobileAppController: ObservableObject {
     #endif
 
     #if canImport(SimplePointShared)
-    private func syncAllSnapshotsFromKmp() {
+    internal func syncAllSnapshotsFromKmp() {
         let serverState = runtime.serverProfiles.state.value
         servers = serverState.profiles.map {
             ServerProfileItem(serverId: $0.serverId, displayName: $0.displayName, baseUrl: $0.baseUrl, deploymentMode: $0.deploymentMode)
@@ -3062,6 +3119,7 @@ final class MobileAppController: ObservableObject {
                 linkPath: $0.linkPath
             )
         }
+        syncPortalContentAiAndSearchFromKmp()
     }
     #endif
 }
